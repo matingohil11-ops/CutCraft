@@ -17,7 +17,7 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
 
     public FFprobeMediaAnalyzer(string? ffprobePath = null)
     {
-        _ffprobePath = ffprobePath ?? "ffprobe";
+        _ffprobePath = FFmpegToolLocator.ResolveToolPath(ffprobePath, "ffprobe");
     }
 
     public async Task<MediaAsset> AnalyzeAssetAsync(string filePath, CancellationToken ct = default)

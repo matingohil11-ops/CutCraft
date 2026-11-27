@@ -11,9 +11,16 @@
              AutomationProperties.Name="Clip Properties and Effects Panel">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="12" DataContext="{Binding SelectedClip}">
+        <StackPanel Margin="12">
             <!-- Header -->
-            <TextBlock Text="Clip Properties" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextLight}" Margin="0,0,0,12" />
+            <TextBlock Text="Clip Properties" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextLight}" Margin="0,0,0,8" />
+
+            <TextBlock Text="Select a clip on the timeline to inspect and edit its properties."
+                       Foreground="#888888" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"
+                       Visibility="{Binding HasSelectedClip, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+
+            <StackPanel DataContext="{Binding SelectedClip}"
+                        IsEnabled="{Binding DataContext.HasSelectedClip, RelativeSource={RelativeSource AncestorType=UserControl}}">
 
             <Border Background="#1E1E1E" Padding="10" CornerRadius="4" BorderBrush="{StaticResource BorderDark}" BorderThickness="1" Margin="0,0,0,12">
                 <StackPanel>
@@ -97,7 +104,7 @@
 
             <!-- Transitions -->
             <TextBlock Text="Transition In" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,4,0,4" />
-            <ComboBox SelectedValue="{Binding TransitionIn.Type}" SelectedValuePath="Tag" Background="#2D2D30" Foreground="{StaticResource TextLight}" Margin="0,0,0,12"
+            <ComboBox SelectedValue="{Binding DataContext.SelectedTransitionType, RelativeSource={RelativeSource AncestorType=UserControl}}" SelectedValuePath="Tag" Background="#2D2D30" Foreground="{StaticResource TextLight}" Margin="0,0,0,12"
                       AutomationProperties.Name="Clip transition in selector">
                 <ComboBoxItem Content="None" Tag="{x:Static models:TransitionType.None}" />
                 <ComboBoxItem Content="CrossFade" Tag="{x:Static models:TransitionType.CrossFade}" />
@@ -136,6 +143,7 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

@@ -19,24 +19,13 @@
     </Window.DataContext>
 
     <Window.InputBindings>
-        <!-- Accessible Keyboard Shortcuts -->
-        <KeyBinding Key="Space" Command="{Binding TogglePlayPauseCommand}" />
-        <KeyBinding Key="K" Command="{Binding TogglePlayPauseCommand}" />
+        <!-- Accessible Keyboard Shortcuts (Modifier-based; single-key shortcuts are handled in OnPreviewKeyDown with TextBox guards) -->
+        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewProjectCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl" Command="{Binding UndoCommand}" />
         <KeyBinding Key="Y" Modifiers="Ctrl" Command="{Binding RedoCommand}" />
-        <KeyBinding Key="S" Command="{Binding SplitAtPlayheadCommand}" />
-        <KeyBinding Key="I" Command="{Binding TrimStartAtPlayheadCommand}" />
-        <KeyBinding Key="O" Command="{Binding TrimEndAtPlayheadCommand}" />
-        <KeyBinding Key="Delete" Command="{Binding DeleteSelectedClipCommand}" />
-        <KeyBinding Key="Left" Command="{Binding StepBackwardCommand}" />
-        <KeyBinding Key="Right" Command="{Binding StepForwardCommand}" />
         <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding SelectPreviousClipCommand}" />
         <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding SelectNextClipCommand}" />
-        <KeyBinding Key="Home" Command="{Binding JumpToStartCommand}" />
-        <KeyBinding Key="End" Command="{Binding JumpToEndCommand}" />
-        <KeyBinding Key="M" Command="{Binding AddMarkerAtPlayheadCommand}" />
         <KeyBinding Key="M" Modifiers="Alt" Command="{Binding JumpToNextMarkerCommand}" />
-        <KeyBinding Key="N" Command="{Binding ToggleSnappingCommand}" />
         <KeyBinding Key="R" Modifiers="Ctrl" Command="{Binding RotateSelectedClipCommand}" />
         <KeyBinding Key="R" Modifiers="Alt" Command="{Binding ToggleRippleEditModeCommand}" />
         <KeyBinding Key="Delete" Modifiers="Shift" Command="{Binding RippleDeleteSelectedClipCommand}" />
@@ -555,6 +544,12 @@
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center" />
 
+                            <!-- Auxiliary MediaElement for Audio / Music Track Playback -->
+                            <MediaElement x:Name="AudioPreviewElement"
+                                          LoadedBehavior="Manual"
+                                          UnloadedBehavior="Manual"
+                                          Visibility="Collapsed" />
+
                             <!-- Image Preview for Still Image Assets -->
                             <Image x:Name="ImagePreviewElement"
                                    Stretch="Uniform"
@@ -592,9 +587,13 @@
                                         BorderBrush="{Binding ActiveOverlayBorder, Converter={StaticResource HexToBrushConverter}}"
                                         BorderThickness="{Binding ActiveOverlayBorderWidth}"
                                         CornerRadius="4" Padding="18,10"
-                                        Opacity="{Binding ActiveOverlayOpacity}">
+                                        Opacity="{Binding ActiveOverlayOpacity}"
+                                        RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform>
-                                        <TranslateTransform X="{Binding ActiveOverlayTranslateX}" Y="{Binding ActiveOverlayTranslateY}" />
+                                        <TransformGroup>
+                                            <ScaleTransform ScaleX="{Binding ActiveOverlayScale}" ScaleY="{Binding ActiveOverlayScale}" />
+                                            <TranslateTransform X="{Binding ActiveOverlayTranslateX}" Y="{Binding ActiveOverlayTranslateY}" />
+                                        </TransformGroup>
                                     </Border.RenderTransform>
                                     <StackPanel HorizontalAlignment="Center">
                                         <TextBlock Text="{Binding ActiveOverlayText}"
@@ -734,39 +733,85 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <!-- Clips Horizontal Sequence -->
-                                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Clips}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <Canvas Height="64" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemContainerStyle>
-                                                <Style TargetType="ContentPresenter">
-                                                    <Setter Property="Canvas.Left" Value="{Binding TimelineStart, Converter={StaticResource TimeToPixelConverter}}" />
-                                                    <Setter Property="Canvas.Top" Value="4" />
-                                                </Style>
-                                            </ItemsControl.ItemContainerStyle>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Height="56" MinWidth="60" Width="{Binding TimelineDuration, Converter={StaticResource DurationToWidthConverter}}"
-                                                            Background="{Binding Type, Converter={StaticResource AssetTypeToBrushConverter}}"
-                                                            BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="4" Padding="6,4"
-                                                            MouseLeftButtonDown="Clip_MouseLeftButtonDown" Cursor="Hand"
-                                                            AutomationProperties.Name="{Binding Name, StringFormat='Clip: {0}'}"
-                                                            AutomationProperties.HelpText="Click to select. Press S to split, I for In-point, O for Out-point">
-                                                        <Grid>
-                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
-                                                                <TextBlock Text="{Binding Type, Converter={StaticResource AssetTypeToIconConverter}}" FontSize="11" Margin="0,0,3,0" />
-                                                                <TextBlock Text="{Binding Name}" Foreground="#FFFFFF" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                            </StackPanel>
-                                                            <TextBlock Text="{Binding TimelineDuration, StringFormat='{}{0:mm\\:ss\\.f}'}" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                                                                       FontSize="10" Foreground="#DDDDDD" />
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
+                                        <!-- Clips Horizontal Sequence & Playhead Cursor -->
+                                        <Grid Grid.Column="1" Background="Transparent" MouseLeftButtonDown="TimelineTrack_MouseLeftButtonDown">
+                                            <ItemsControl ItemsSource="{Binding Clips}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <Canvas Height="64">
+                                                            <Canvas.Width>
+                                                                <MultiBinding Converter="{StaticResource TimelineCanvasWidthConverter}">
+                                                                    <Binding Path="DataContext.CurrentProject.Duration" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                    <Binding Path="DataContext.ZoomLevel" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Canvas.Width>
+                                                        </Canvas>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemContainerStyle>
+                                                    <Style TargetType="ContentPresenter">
+                                                        <Setter Property="Canvas.Top" Value="4" />
+                                                        <Setter Property="Canvas.Left">
+                                                            <Setter.Value>
+                                                                <MultiBinding Converter="{StaticResource ScaledTimeToPixelConverter}">
+                                                                    <Binding Path="TimelineStart" />
+                                                                    <Binding Path="DataContext.ZoomLevel" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ItemsControl.ItemContainerStyle>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Height="56" MinWidth="36"
+                                                                Background="{Binding Type, Converter={StaticResource AssetTypeToBrushConverter}}"
+                                                                CornerRadius="4" Padding="6,4"
+                                                                MouseLeftButtonDown="Clip_MouseLeftButtonDown" Cursor="Hand"
+                                                                AutomationProperties.Name="{Binding Name, StringFormat='Clip: {0}'}"
+                                                                AutomationProperties.HelpText="Click to select. Press S to split, I for In-point, O for Out-point">
+                                                            <Border.Width>
+                                                                <MultiBinding Converter="{StaticResource ScaledDurationToWidthConverter}">
+                                                                    <Binding Path="TimelineDuration" />
+                                                                    <Binding Path="DataContext.ZoomLevel" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Border.Width>
+                                                            <Border.BorderBrush>
+                                                                <MultiBinding Converter="{StaticResource ClipSelectionBrushConverter}">
+                                                                    <Binding />
+                                                                    <Binding Path="DataContext.SelectedClip" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Border.BorderBrush>
+                                                            <Border.BorderThickness>
+                                                                <MultiBinding Converter="{StaticResource ClipSelectionThicknessConverter}">
+                                                                    <Binding />
+                                                                    <Binding Path="DataContext.SelectedClip" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Border.BorderThickness>
+                                                            <Grid>
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                                                                    <TextBlock Text="{Binding Type, Converter={StaticResource AssetTypeToIconConverter}}" FontSize="11" Margin="0,0,3,0" />
+                                                                    <TextBlock Text="{Binding Name}" Foreground="#FFFFFF" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding TimelineDuration, StringFormat='{}{0:mm\\:ss\\.f}'}" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                                                           FontSize="10" Foreground="#DDDDDD" />
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <!-- Playhead Line -->
+                                            <Canvas Height="64" IsHitTestVisible="False">
+                                                <Rectangle Width="2" Height="64" Fill="#FFCC00">
+                                                    <Canvas.Left>
+                                                        <MultiBinding Converter="{StaticResource ScaledTimeToPixelConverter}">
+                                                            <Binding Path="DataContext.PlayheadPosition" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                            <Binding Path="DataContext.ZoomLevel" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                        </MultiBinding>
+                                                    </Canvas.Left>
+                                                </Rectangle>
+                                            </Canvas>
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

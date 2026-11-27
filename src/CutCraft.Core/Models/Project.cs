@@ -1,9 +1,10 @@
 using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace CutCraft.Core.Models;
 
-public class Project
+public class Project : ObservableObject
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Untitled Project";
@@ -38,6 +39,11 @@ public class Project
             var maxVal = maxTrack > maxOverlay ? maxTrack : maxOverlay;
             return maxVal > maxCaption ? maxVal : maxCaption;
         }
+    }
+
+    public void NotifyDurationChanged()
+    {
+        OnPropertyChanged(nameof(Duration));
     }
 
     public static Project CreateDefault(string name = "New Video Project")

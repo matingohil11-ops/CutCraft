@@ -181,3 +181,89 @@ public class NullOrEmptyToVisibilityConverter : IValueConverter
     }
 }
 
+public class ScaledTimeToPixelConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length >= 2 && values[0] is TimeSpan time && values[1] is double zoom && zoom > 0)
+        {
+            return Math.Max(0.0, time.TotalSeconds * zoom);
+        }
+        return 0.0;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public class ScaledDurationToWidthConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length >= 2 && values[0] is TimeSpan duration && values[1] is double zoom && zoom > 0)
+        {
+            return Math.Max(36.0, duration.TotalSeconds * zoom);
+        }
+        return 60.0;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public class TimelineCanvasWidthConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        double zoom = values.Length >= 2 && values[1] is double z && z > 0 ? z : 100.0;
+        double seconds = values.Length >= 1 && values[0] is TimeSpan dur ? dur.TotalSeconds : 0.0;
+        return Math.Max(900.0, seconds * zoom + 240.0);
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public class ClipSelectionBrushConverter : IMultiValueConverter
+{
+    private static readonly SolidColorBrush SelectedBrush = new(Color.FromRgb(0xFF, 0xCC, 0x00));
+    private static readonly SolidColorBrush NormalBrush = new(Color.FromRgb(0xFF, 0xFF, 0xFF));
+
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length >= 2 && values[0] is Clip current && values[1] is Clip selected && ReferenceEquals(current, selected))
+        {
+            return SelectedBrush;
+        }
+        return NormalBrush;
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+
+public class ClipSelectionThicknessConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (values.Length >= 2 && values[0] is Clip current && values[1] is Clip selected && ReferenceEquals(current, selected))
+        {
+            return new Thickness(2.5);
+        }
+        return new Thickness(1.0);
+    }
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+    {
+        throw new NotImplementedException();
+    }
+}
+

@@ -43,7 +43,63 @@ public partial class MainViewModel : ObservableObject
     private string _currentTimecode = "00:00:00;00";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedClip))]
     private Clip? _selectedClip;
+
+    public bool HasSelectedClip => SelectedClip != null;
+
+    private bool _syncingTransitionSelection;
+
+    public TransitionType SelectedTransitionType
+    {
+        get => SelectedClip?.TransitionIn?.Type ?? TransitionType.None;
+        set
+        {
+            if (_syncingTransitionSelection || SelectedClip == null) return;
+            if ((SelectedClip.TransitionIn?.Type ?? TransitionType.None) == value) return;
+            ApplyTransition(value);
+            OnPropertyChanged(nameof(SelectedTransitionType));
+        }
+    }
+
+    partial void OnSelectedClipChanging(Clip? value)
+    {
+        if (_selectedClip != null)
+        {
+            _selectedClip.PropertyChanged -= SelectedClip_PropertyChanged;
+        }
+    }
+
+    partial void OnSelectedClipChanged(Clip? value)
+    {
+        if (value != null)
+        {
+            value.PropertyChanged += SelectedClip_PropertyChanged;
+        }
+        _syncingTransitionSelection = true;
+        OnPropertyChanged(nameof(SelectedTransitionType));
+        _syncingTransitionSelection = false;
+    }
+
+    private void SelectedClip_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Clip.TimelineDuration) or nameof(Clip.TimelineEnd) or nameof(Clip.TimelineStart) or nameof(Clip.Speed))
+        {
+            CurrentProject.NotifyDurationChanged();
+            OnPropertyChanged(nameof(PlayheadSeconds));
+            UpdatePlaybackState(IsPlaying);
+        }
+        else if (e.PropertyName is nameof(Clip.Volume) or nameof(Clip.IsMuted) or nameof(Clip.AudioFadeIn) or nameof(Clip.AudioFadeOut))
+        {
+            UpdatePlaybackState(IsPlaying);
+        }
+        else if (e.PropertyName is nameof(Clip.TransitionIn))
+        {
+            _syncingTransitionSelection = true;
+            OnPropertyChanged(nameof(SelectedTransitionType));
+            _syncingTransitionSelection = false;
+        }
+    }
 
     [ObservableProperty]
     private Track? _selectedTrack;
@@ -67,7 +123,25 @@ public partial class MainViewModel : ObservableObject
     private TimeSpan _activeVideoPosition = TimeSpan.Zero;
 
     [ObservableProperty]
+    private double _activeVideoSpeed = 1.0;
+
+    [ObservableProperty]
     private bool _hasActiveVideo;
+
+    [ObservableProperty]
+    private string? _activeAudioPath;
+
+    [ObservableProperty]
+    private TimeSpan _activeAudioPosition = TimeSpan.Zero;
+
+    [ObservableProperty]
+    private double _activeAudioVolume = 1.0;
+
+    [ObservableProperty]
+    private bool _activeAudioIsMuted;
+
+    [ObservableProperty]
+    private double _activeAudioSpeed = 1.0;
 
     [ObservableProperty]
     private string _previewOverlayMessage = "CutCraft Video Preview Screen";
@@ -188,6 +262,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private double _activeOverlayTranslateY = 0.0;
+
+    [ObservableProperty]
+    private double _activeOverlayScale = 1.0;
 
     // Overlay Editor form properties
     [ObservableProperty]
@@ -370,13 +447,18 @@ public partial class MainViewModel : ObservableObject
     public double PlayheadSeconds
     {
         get => PlayheadPosition.TotalSeconds;
-        set => SeekTo(TimeSpan.FromSeconds(Math.Max(0, value)));
+        set
+        {
+            if (Math.Abs(value - PlayheadPosition.TotalSeconds) < 0.001) return;
+            SeekTo(TimeSpan.FromSeconds(Math.Max(0, value)));
+        }
     }
 
     public CommandManager CommandManager { get; } = new();
     public TimelineAccessibilityNotifier Notifier { get; }
 
     public event Action<string?, TimeSpan, bool>? PreviewStateChanged;
+    public event Action<string?, TimeSpan, bool>? AudioPreviewStateChanged;
 
     public MainViewModel()
     {
@@ -493,21 +575,59 @@ public partial class MainViewModel : ObservableObject
             .SelectMany(t => t.Clips)
             .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
 
+        // Find active audio clip at playhead position across unmuted audio tracks
+        var audioTrackAndClip = CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Audio && !t.IsMuted)
+            .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
+            .FirstOrDefault(x => PlayheadPosition >= x.Clip.TimelineStart && PlayheadPosition < x.Clip.TimelineEnd);
+
+        var audioClip = audioTrackAndClip.Clip;
+        var audioTrack = audioTrackAndClip.Track;
+
         if (videoClip != null && !string.IsNullOrEmpty(videoClip.AssetPath))
         {
             HasActiveVideo = true;
             ActiveVideoPath = _proxyService.GetActiveAssetPath(new MediaAsset { FilePath = videoClip.AssetPath, Id = videoClip.AssetId, Type = videoClip.Type });
             var relativeSec = (PlayheadPosition - videoClip.TimelineStart).TotalSeconds * videoClip.Speed;
             ActiveVideoPosition = videoClip.InPoint + TimeSpan.FromSeconds(relativeSec);
+            ActiveVideoSpeed = Math.Clamp(videoClip.Speed * PlaybackSpeed, 0.1, 8.0);
         }
         else
         {
             HasActiveVideo = false;
             ActiveVideoPath = null;
             ActiveVideoPosition = TimeSpan.Zero;
-            PreviewOverlayMessage = CurrentProject.Tracks.Any(t => t.Clips.Count > 0)
-                ? "No media at current playhead position"
-                : "CutCraft Video Preview Screen (Import media to begin)";
+            ActiveVideoSpeed = 1.0;
+            if (audioClip != null)
+            {
+                PreviewOverlayMessage = $"Audio Track Active: {audioClip.Name}";
+            }
+            else
+            {
+                PreviewOverlayMessage = CurrentProject.Tracks.Any(t => t.Clips.Count > 0)
+                    ? "No media at current playhead position"
+                    : "CutCraft Video Preview Screen (Import media to begin)";
+            }
+        }
+
+        if (audioClip != null && !string.IsNullOrEmpty(audioClip.AssetPath))
+        {
+            ActiveAudioPath = audioClip.AssetPath;
+            var relAudioSec = (PlayheadPosition - audioClip.TimelineStart).TotalSeconds * audioClip.Speed;
+            ActiveAudioPosition = audioClip.InPoint + TimeSpan.FromSeconds(relAudioSec);
+            ActiveAudioSpeed = Math.Clamp(audioClip.Speed * PlaybackSpeed, 0.1, 8.0);
+            ActiveAudioIsMuted = audioClip.IsMuted || (audioTrack?.IsMuted ?? false);
+            double fadeMultiplier = ComputeAudioFadeMultiplier(audioClip, PlayheadPosition);
+            double trackVol = audioTrack?.Volume ?? 1.0;
+            ActiveAudioVolume = ActiveAudioIsMuted ? 0.0 : Math.Clamp(audioClip.Volume * trackVol * CurrentProject.MasterVolume * fadeMultiplier, 0.0, 1.0);
+        }
+        else
+        {
+            ActiveAudioPath = null;
+            ActiveAudioPosition = TimeSpan.Zero;
+            ActiveAudioSpeed = 1.0;
+            ActiveAudioIsMuted = true;
+            ActiveAudioVolume = 0.0;
         }
 
         // Active subtitle caption
@@ -563,8 +683,17 @@ public partial class MainViewModel : ObservableObject
             }
             else
             {
-                ActiveOverlayVerticalAlignment = VerticalAlignment.Center;
-                ActiveOverlayHorizontalAlignment = HorizontalAlignment.Center;
+                ActiveOverlayHorizontalAlignment = activeOv.Alignment switch
+                {
+                    OverlayAlignment.Left => HorizontalAlignment.Left,
+                    OverlayAlignment.Right => HorizontalAlignment.Right,
+                    _ => HorizontalAlignment.Center
+                };
+                ActiveOverlayVerticalAlignment = activeOv.PositionY < 0.33
+                    ? VerticalAlignment.Top
+                    : activeOv.PositionY > 0.66
+                        ? VerticalAlignment.Bottom
+                        : VerticalAlignment.Center;
             }
 
             double progress = (PlayheadPosition - activeOv.StartTime).TotalSeconds;
@@ -579,6 +708,7 @@ public partial class MainViewModel : ObservableObject
                     else ActiveOverlayOpacity = 1.0;
                     ActiveOverlayTranslateX = 0;
                     ActiveOverlayTranslateY = 0;
+                    ActiveOverlayScale = 1.0;
                     break;
                 case TextAnimationType.SlideUp:
                     if (progress < aDur)
@@ -599,6 +729,7 @@ public partial class MainViewModel : ObservableObject
                         ActiveOverlayOpacity = 1.0;
                     }
                     ActiveOverlayTranslateX = 0;
+                    ActiveOverlayScale = 1.0;
                     break;
                 case TextAnimationType.SlideLeft:
                     if (progress < aDur)
@@ -619,11 +750,34 @@ public partial class MainViewModel : ObservableObject
                         ActiveOverlayOpacity = 1.0;
                     }
                     ActiveOverlayTranslateY = 0;
+                    ActiveOverlayScale = 1.0;
+                    break;
+                case TextAnimationType.ZoomIn:
+                    if (progress < aDur)
+                    {
+                        double t = Math.Clamp(progress / aDur, 0.0, 1.0);
+                        ActiveOverlayScale = 0.85 + 0.15 * t;
+                        ActiveOverlayOpacity = t;
+                    }
+                    else if (remaining < aDur)
+                    {
+                        double t = Math.Clamp(remaining / aDur, 0.0, 1.0);
+                        ActiveOverlayScale = 1.0;
+                        ActiveOverlayOpacity = t;
+                    }
+                    else
+                    {
+                        ActiveOverlayScale = 1.0;
+                        ActiveOverlayOpacity = 1.0;
+                    }
+                    ActiveOverlayTranslateX = 0;
+                    ActiveOverlayTranslateY = 0;
                     break;
                 default:
                     ActiveOverlayOpacity = 1.0;
                     ActiveOverlayTranslateX = 0;
                     ActiveOverlayTranslateY = 0;
+                    ActiveOverlayScale = 1.0;
                     break;
             }
         }
@@ -636,16 +790,35 @@ public partial class MainViewModel : ObservableObject
             ActiveOverlayOpacity = 1.0;
             ActiveOverlayTranslateX = 0;
             ActiveOverlayTranslateY = 0;
+            ActiveOverlayScale = 1.0;
         }
 
         PreviewStateChanged?.Invoke(ActiveVideoPath, ActiveVideoPosition, isPlaying);
+        AudioPreviewStateChanged?.Invoke(ActiveAudioPath, ActiveAudioPosition, isPlaying);
+    }
+
+    private static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
+    {
+        double elapsed = (playhead - clip.TimelineStart).TotalSeconds;
+        double remaining = (clip.TimelineEnd - playhead).TotalSeconds;
+        double mult = 1.0;
+        if (clip.AudioFadeIn > 0.01 && elapsed < clip.AudioFadeIn)
+        {
+            mult = Math.Min(mult, Math.Clamp(elapsed / clip.AudioFadeIn, 0.0, 1.0));
+        }
+        if (clip.AudioFadeOut > 0.01 && remaining < clip.AudioFadeOut)
+        {
+            mult = Math.Min(mult, Math.Clamp(remaining / clip.AudioFadeOut, 0.0, 1.0));
+        }
+        return mult;
     }
 
     public async Task<string?> GenerateProxyForActiveClipAsync()
     {
-        if (string.IsNullOrEmpty(ActiveVideoPath)) return null;
-        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a => a.FilePath == ActiveVideoPath)
-                    ?? new MediaAsset { FilePath = ActiveVideoPath, Name = Path.GetFileName(ActiveVideoPath), Type = AssetType.Video };
+        var sourcePath = ActiveVideoPath;
+        if (string.IsNullOrEmpty(sourcePath)) return null;
+        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a => a.FilePath == sourcePath)
+                    ?? new MediaAsset { FilePath = sourcePath, Name = Path.GetFileName(sourcePath), Type = AssetType.Video };
 
         Notifier.Announce($"Generating preview proxy for {asset.Name}...");
         PreviewOverlayMessage = $"Generating preview proxy for {asset.Name}...";
@@ -655,8 +828,11 @@ public partial class MainViewModel : ObservableObject
             if (File.Exists(proxyPath) && proxyPath != asset.FilePath)
             {
                 Notifier.Announce($"Preview proxy ready for {asset.Name}");
-                ActiveVideoPath = proxyPath;
-                UpdatePlaybackState(IsPlaying);
+                if (string.Equals(ActiveVideoPath, sourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    ActiveVideoPath = proxyPath;
+                    UpdatePlaybackState(IsPlaying);
+                }
                 return proxyPath;
             }
         }
@@ -954,6 +1130,32 @@ public partial class MainViewModel : ObservableObject
         Notifier.Announce($"CutCraft {AppVersionDisplay} - Accessible C# Desktop Video Editor. Installed Version {UpdateManager.CurrentVersionString}.");
     }
 
+    private Track? ResolveOwningTrack(Clip? clip)
+    {
+        if (clip != null)
+        {
+            var owning = CurrentProject.Tracks.FirstOrDefault(t => t.Clips.Contains(clip));
+            if (owning != null) return owning;
+        }
+        return SelectedTrack;
+    }
+
+    private void RefreshProjectTimelineState()
+    {
+        CurrentProject.NotifyDurationChanged();
+        if (CurrentProject.Duration <= TimeSpan.Zero)
+        {
+            PlayheadPosition = TimeSpan.Zero;
+        }
+        else if (PlayheadPosition > CurrentProject.Duration)
+        {
+            PlayheadPosition = CurrentProject.Duration;
+        }
+        CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
+        OnPropertyChanged(nameof(PlayheadSeconds));
+        UpdatePlaybackState(IsPlaying);
+    }
+
     [RelayCommand]
     public void NewProject()
     {
@@ -961,9 +1163,15 @@ public partial class MainViewModel : ObservableObject
         CurrentProject = Project.CreateDefault("New Video Project");
         CommandManager.Clear();
         PlayheadPosition = TimeSpan.Zero;
+        CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
         OnPropertyChanged(nameof(PlayheadSeconds));
         SelectedClip = null;
+        SelectedCaption = null;
+        SelectedOverlay = null;
+        SelectedAsset = null;
+        SubtitleValidationSummary = "";
         SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
+        CurrentProject.NotifyDurationChanged();
         UpdatePlaybackState(false);
         Notifier.Announce("Created new project.");
     }
@@ -977,9 +1185,15 @@ public partial class MainViewModel : ObservableObject
             CurrentProject = ProjectSerializer.LoadFromFile(filePath);
             CommandManager.Clear();
             PlayheadPosition = TimeSpan.Zero;
+            CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
             OnPropertyChanged(nameof(PlayheadSeconds));
             SelectedClip = null;
+            SelectedCaption = null;
+            SelectedOverlay = null;
+            SelectedAsset = null;
+            SubtitleValidationSummary = "";
             SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
+            CurrentProject.NotifyDurationChanged();
             UpdatePlaybackState(false);
             Notifier.Announce($"Loaded project {CurrentProject.Name}");
         }
@@ -1033,12 +1247,14 @@ public partial class MainViewModel : ObservableObject
                 };
 
                 CommandManager.Execute(new AddClipCommand(targetTrack, newClip));
+                SelectedTrack = targetTrack;
                 SelectedClip = newClip;
 
                 // Move playhead to start of new clip so preview updates immediately
                 SeekTo(newClip.TimelineStart);
             }
 
+            CurrentProject.NotifyDurationChanged();
             OnPropertyChanged(nameof(CurrentProject));
             OnPropertyChanged(nameof(PlayheadSeconds));
             UpdatePlaybackState(IsPlaying);
@@ -1054,31 +1270,50 @@ public partial class MainViewModel : ObservableObject
     {
         if (string.IsNullOrEmpty(ActiveVideoPath)) return;
 
-        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a => a.FilePath == ActiveVideoPath);
+        var activeClip = CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
+            .SelectMany(t => t.Clips)
+            .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
+
+        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a =>
+            a.FilePath == ActiveVideoPath ||
+            (activeClip != null && (a.Id == activeClip.AssetId || a.FilePath == activeClip.AssetPath)));
+
+        bool hadUnknownDuration = asset != null && asset.Duration == TimeSpan.Zero;
+        bool durationUpdated = false;
+
         if (asset != null)
         {
-            if (naturalDuration > TimeSpan.Zero && (asset.Duration <= TimeSpan.FromSeconds(5) || asset.Duration == TimeSpan.Zero))
+            if (naturalDuration > TimeSpan.Zero && hadUnknownDuration)
             {
                 asset.Duration = naturalDuration;
+                durationUpdated = true;
             }
             if (naturalWidth > 0) asset.Width = naturalWidth;
             if (naturalHeight > 0) asset.Height = naturalHeight;
         }
 
-        foreach (var track in CurrentProject.Tracks)
+        if (hadUnknownDuration && naturalDuration > TimeSpan.Zero && asset != null)
         {
-            foreach (var clip in track.Clips.Where(c => c.AssetPath == ActiveVideoPath))
+            foreach (var track in CurrentProject.Tracks)
             {
-                if (naturalDuration > TimeSpan.Zero && (clip.OutPoint <= TimeSpan.FromSeconds(5) || clip.OutPoint == TimeSpan.Zero))
+                foreach (var clip in track.Clips.Where(c => c.AssetId == asset.Id || c.AssetPath == asset.FilePath))
                 {
-                    clip.OutPoint = naturalDuration;
+                    if (clip.InPoint == TimeSpan.Zero && (clip.OutPoint == TimeSpan.FromSeconds(5) || clip.OutPoint == TimeSpan.Zero))
+                    {
+                        clip.OutPoint = naturalDuration;
+                        durationUpdated = true;
+                    }
                 }
             }
         }
 
-        OnPropertyChanged(nameof(CurrentProject));
-        OnPropertyChanged(nameof(PlayheadSeconds));
-        UpdatePlaybackState(IsPlaying);
+        if (durationUpdated)
+        {
+            CurrentProject.NotifyDurationChanged();
+            OnPropertyChanged(nameof(PlayheadSeconds));
+            UpdatePlaybackState(IsPlaying);
+        }
     }
 
     [RelayCommand]
@@ -1120,10 +1355,10 @@ public partial class MainViewModel : ObservableObject
 
             int insertIndex = audioTrack.Clips.TakeWhile(c => c.TimelineStart <= PlayheadPosition).Count();
             CommandManager.Execute(new AddClipCommand(audioTrack, newClip, insertIndex));
-            SelectedClip = newClip;
             SelectedTrack = audioTrack;
+            SelectedClip = newClip;
 
-            UpdatePlaybackState(IsPlaying);
+            RefreshProjectTimelineState();
             Notifier.Announce($"Added music '{asset.Name}' at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)} to {audioTrack.Name}");
         }
         catch (Exception ex)
@@ -1170,41 +1405,63 @@ public partial class MainViewModel : ObservableObject
 
         int insertIndex = targetTrack.Clips.TakeWhile(c => c.TimelineStart <= PlayheadPosition).Count();
         CommandManager.Execute(new AddClipCommand(targetTrack, newClip, insertIndex));
-        SelectedClip = newClip;
         SelectedTrack = targetTrack;
+        SelectedClip = newClip;
 
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Placed '{SelectedAsset.Name}' at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)} on {targetTrack.Name}");
     }
 
     [RelayCommand]
     public void MoveSelectedClipToPlayhead()
     {
-        if (SelectedClip == null || SelectedTrack == null)
+        var track = ResolveOwningTrack(SelectedClip);
+        if (SelectedClip == null || track == null)
         {
             Notifier.Announce("No clip selected to move to current point.");
             return;
         }
 
-        var cmd = new MoveClipCommand(SelectedTrack, SelectedTrack, SelectedClip, PlayheadPosition);
+        SelectedTrack = track;
+        var cmd = new MoveClipCommand(track, track, SelectedClip, PlayheadPosition);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Moved clip '{SelectedClip.Name}' to {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}");
     }
 
     [RelayCommand]
     public void SplitAtPlayhead()
     {
-        if (SelectedTrack == null)
+        var targetTrack = ResolveOwningTrack(SelectedClip);
+        if (targetTrack == null)
         {
             Notifier.Announce("No track selected to split.");
             return;
         }
 
-        var clipToSplit = SelectedClip ?? _timelineEngine.GetClipAtTimeOnTrack(SelectedTrack, PlayheadPosition);
+        Clip? clipToSplit = null;
+        if (SelectedClip != null &&
+            targetTrack.Clips.Contains(SelectedClip) &&
+            PlayheadPosition > SelectedClip.TimelineStart &&
+            PlayheadPosition < SelectedClip.TimelineEnd)
+        {
+            clipToSplit = SelectedClip;
+        }
+        else
+        {
+            clipToSplit = _timelineEngine.GetClipAtTimeOnTrack(targetTrack, PlayheadPosition)
+                ?? CurrentProject.Tracks.Select(t => _timelineEngine.GetClipAtTimeOnTrack(t, PlayheadPosition)).FirstOrDefault(c => c != null);
+            if (clipToSplit != null)
+            {
+                targetTrack = ResolveOwningTrack(clipToSplit) ?? targetTrack;
+            }
+        }
+
         if (clipToSplit == null)
         {
-            Notifier.Announce("No clip at current playhead position to split.");
+            Notifier.Announce(SelectedClip != null
+                ? "Playhead must be inside the clip to split it."
+                : "No clip at current playhead position to split.");
             return;
         }
 
@@ -1214,17 +1471,19 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var cmd = new SplitClipCommand(SelectedTrack, clipToSplit, PlayheadPosition);
+        var cmd = new SplitClipCommand(targetTrack, clipToSplit, PlayheadPosition);
         CommandManager.Execute(cmd);
         _audioCues.PlayCutCue();
-        SelectedClip = SelectedTrack.Clips.FirstOrDefault(c => c.TimelineStart == PlayheadPosition);
-        UpdatePlaybackState(IsPlaying);
+        SelectedTrack = targetTrack;
+        SelectedClip = targetTrack.Clips.FirstOrDefault(c => c.TimelineStart == PlayheadPosition);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void TrimStartAtPlayhead()
     {
-        if (SelectedClip == null || SelectedTrack == null)
+        var track = ResolveOwningTrack(SelectedClip);
+        if (SelectedClip == null || track == null)
         {
             Notifier.Announce("No clip selected to trim.");
             return;
@@ -1240,18 +1499,19 @@ public partial class MainViewModel : ObservableObject
         var newInPoint = SelectedClip.InPoint + TimeSpan.FromSeconds(relativeSeconds);
 
         ICommand cmd = IsRippleEditEnabled
-            ? new RippleTrimClipCommand(SelectedTrack, SelectedClip, TrimEdge.Start, newInPoint)
+            ? new RippleTrimClipCommand(track, SelectedClip, TrimEdge.Start, newInPoint)
             : new TrimClipCommand(SelectedClip, TrimEdge.Start, newInPoint);
 
         CommandManager.Execute(cmd);
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void TrimEndAtPlayhead()
     {
-        if (SelectedClip == null || SelectedTrack == null)
+        var track = ResolveOwningTrack(SelectedClip);
+        if (SelectedClip == null || track == null)
         {
             Notifier.Announce("No clip selected to trim.");
             return;
@@ -1267,53 +1527,55 @@ public partial class MainViewModel : ObservableObject
         var newOutPoint = SelectedClip.InPoint + TimeSpan.FromSeconds(relativeSeconds);
 
         ICommand cmd = IsRippleEditEnabled
-            ? new RippleTrimClipCommand(SelectedTrack, SelectedClip, TrimEdge.End, newOutPoint)
+            ? new RippleTrimClipCommand(track, SelectedClip, TrimEdge.End, newOutPoint)
             : new TrimClipCommand(SelectedClip, TrimEdge.End, newOutPoint);
 
         CommandManager.Execute(cmd);
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void DeleteSelectedClip()
     {
-        if (SelectedClip == null || SelectedTrack == null)
+        var track = ResolveOwningTrack(SelectedClip);
+        if (SelectedClip == null || track == null)
         {
             Notifier.Announce("No clip selected to delete.");
             return;
         }
 
         ICommand cmd = IsRippleEditEnabled
-            ? new RippleDeleteClipCommand(SelectedTrack, SelectedClip)
-            : new RemoveClipCommand(SelectedTrack, SelectedClip);
+            ? new RippleDeleteClipCommand(track, SelectedClip)
+            : new RemoveClipCommand(track, SelectedClip);
 
         CommandManager.Execute(cmd);
         SelectedClip = null;
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void RippleDeleteSelectedClip()
     {
-        if (SelectedClip == null || SelectedTrack == null)
+        var track = ResolveOwningTrack(SelectedClip);
+        if (SelectedClip == null || track == null)
         {
             Notifier.Announce("No clip selected to ripple delete.");
             return;
         }
 
-        var cmd = new RippleDeleteClipCommand(SelectedTrack, SelectedClip);
+        var cmd = new RippleDeleteClipCommand(track, SelectedClip);
         CommandManager.Execute(cmd);
         SelectedClip = null;
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void CloseGapAtPlayhead()
     {
-        var track = SelectedTrack ?? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Video);
+        var track = ResolveOwningTrack(SelectedClip) ?? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Video);
         if (track == null) return;
 
         var gap = _timelineEngine.FindGapAt(track, PlayheadPosition);
@@ -1326,19 +1588,19 @@ public partial class MainViewModel : ObservableObject
         var cmd = new CloseGapCommand(track, gap);
         CommandManager.Execute(cmd);
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
     public void CloseAllGapsOnSelectedTrack()
     {
-        var track = SelectedTrack ?? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Video);
+        var track = ResolveOwningTrack(SelectedClip) ?? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Video);
         if (track == null) return;
 
         var cmd = new CloseAllGapsCommand(track);
         CommandManager.Execute(cmd);
         _audioCues.PlayCutCue();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
@@ -1359,7 +1621,7 @@ public partial class MainViewModel : ObservableObject
 
         var cmd = new ChangeClipSpeedCommand(SelectedClip, multiplier);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
     }
 
     [RelayCommand]
@@ -1404,7 +1666,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new AddCaptionCommand(CurrentProject, caption);
         CommandManager.Execute(cmd);
         SelectedCaption = caption;
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Added caption #{index}: '{captionText}' at {start:mm\\:ss}");
     }
 
@@ -1416,7 +1678,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new RemoveCaptionCommand(CurrentProject, target);
         CommandManager.Execute(cmd);
         SelectedCaption = CurrentProject.Captions.FirstOrDefault();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Removed caption #{target.Index}.");
     }
 
@@ -1437,7 +1699,7 @@ public partial class MainViewModel : ObservableObject
 
         var cmd = new UpdateCaptionCommand(SelectedCaption, newValues);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Saved changes to caption #{SelectedCaption.Index}.");
     }
 
@@ -1453,7 +1715,7 @@ public partial class MainViewModel : ObservableObject
 
         var cmd = new SplitCaptionCommand(CurrentProject, SelectedCaption, PlayheadPosition);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce("Caption split into two parts.");
     }
 
@@ -1472,7 +1734,7 @@ public partial class MainViewModel : ObservableObject
         var next = list[idx + 1];
         var cmd = new MergeCaptionsCommand(CurrentProject, SelectedCaption, next);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Merged caption #{SelectedCaption.Index} with #{next.Index}.");
     }
 
@@ -1483,7 +1745,7 @@ public partial class MainViewModel : ObservableObject
         var offset = TimeSpan.FromSeconds(seconds);
         var cmd = new ShiftCaptionsCommand(CurrentProject, offset);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Shifted all subtitles by {seconds:+#0.00;-#0.00}s.");
     }
 
@@ -1525,7 +1787,7 @@ public partial class MainViewModel : ObservableObject
                 CurrentProject.Captions.Add(item);
             }
             SelectedCaption = CurrentProject.Captions.FirstOrDefault();
-            UpdatePlaybackState(IsPlaying);
+            RefreshProjectTimelineState();
             Notifier.Announce($"Imported {items.Count} subtitles from {Path.GetFileName(filePath)}");
         }
         catch (Exception ex)
@@ -1583,7 +1845,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new AddTextOverlayCommand(CurrentProject, overlay);
         CommandManager.Execute(cmd);
         SelectedOverlay = overlay;
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Added {style} title card at {PlayheadPosition:mm\\:ss}.");
     }
 
@@ -1613,7 +1875,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new RemoveTextOverlayCommand(CurrentProject, target);
         CommandManager.Execute(cmd);
         SelectedOverlay = CurrentProject.Overlays.FirstOrDefault();
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Removed title overlay '{target.Text}'.");
     }
 
@@ -1649,7 +1911,7 @@ public partial class MainViewModel : ObservableObject
 
         var cmd = new UpdateTextOverlayCommand(SelectedOverlay, newValues);
         CommandManager.Execute(cmd);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Updated title card '{SelectedOverlay.Text}'.");
     }
 
@@ -1672,7 +1934,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new ApplyTitleCardPresetCommand(SelectedOverlay, template);
         CommandManager.Execute(cmd);
         OnSelectedOverlayChanged(SelectedOverlay);
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Applied {style} preset to '{SelectedOverlay.Text}'.");
     }
 
@@ -1686,7 +1948,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new AddTextOverlayCommand(CurrentProject, dup);
         CommandManager.Execute(cmd);
         SelectedOverlay = dup;
-        UpdatePlaybackState(IsPlaying);
+        RefreshProjectTimelineState();
         Notifier.Announce($"Duplicated title card at {PlayheadPosition:mm\\:ss}.");
     }
 
@@ -1699,7 +1961,8 @@ public partial class MainViewModel : ObservableObject
         {
             CommandManager.Undo();
             _audioCues.PlayUndoCue();
-            UpdatePlaybackState(IsPlaying);
+            ValidateSelectionsAfterHistoryChange();
+            RefreshProjectTimelineState();
         }
         else
         {
@@ -1714,11 +1977,36 @@ public partial class MainViewModel : ObservableObject
         {
             CommandManager.Redo();
             _audioCues.PlayRedoCue();
-            UpdatePlaybackState(IsPlaying);
+            ValidateSelectionsAfterHistoryChange();
+            RefreshProjectTimelineState();
         }
         else
         {
             Notifier.Announce("Nothing to redo.");
+        }
+    }
+
+    private void ValidateSelectionsAfterHistoryChange()
+    {
+        if (SelectedClip != null && !CurrentProject.Tracks.Any(t => t.Clips.Contains(SelectedClip)))
+        {
+            SelectedClip = null;
+        }
+        if (SelectedCaption != null && !CurrentProject.Captions.Contains(SelectedCaption))
+        {
+            SelectedCaption = CurrentProject.Captions.FirstOrDefault();
+        }
+        else if (SelectedCaption != null)
+        {
+            OnSelectedCaptionChanged(SelectedCaption);
+        }
+        if (SelectedOverlay != null && !CurrentProject.Overlays.Contains(SelectedOverlay))
+        {
+            SelectedOverlay = CurrentProject.Overlays.FirstOrDefault();
+        }
+        else if (SelectedOverlay != null)
+        {
+            OnSelectedOverlayChanged(SelectedOverlay);
         }
     }
 
@@ -1764,7 +2052,11 @@ public partial class MainViewModel : ObservableObject
     public void SeekTo(TimeSpan targetTime)
     {
         var clamped = targetTime < TimeSpan.Zero ? TimeSpan.Zero : targetTime;
-        if (CurrentProject.Duration > TimeSpan.Zero && clamped > CurrentProject.Duration)
+        if (CurrentProject.Duration <= TimeSpan.Zero)
+        {
+            clamped = TimeSpan.Zero;
+        }
+        else if (clamped > CurrentProject.Duration)
         {
             clamped = CurrentProject.Duration;
         }

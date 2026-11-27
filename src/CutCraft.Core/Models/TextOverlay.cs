@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace CutCraft.Core.Models;
 
@@ -30,32 +31,77 @@ public enum OverlayAlignment
     Right
 }
 
-public class TextOverlay
+public class TextOverlay : ObservableObject
 {
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Text { get; set; } = "Title Text";
-    public string? SubtitleText { get; set; }
-    public string FontName { get; set; } = "Segoe UI";
-    public double FontSize { get; set; } = 48.0;
-    public string ColorHex { get; set; } = "#FFFFFFFF";
-    public string? BackgroundColorHex { get; set; }
-    public double PositionX { get; set; } = 0.5; // Normalized (0.0 to 1.0)
-    public double PositionY { get; set; } = 0.5; // Normalized (0.0 to 1.0)
-    public TimeSpan StartTime { get; set; } = TimeSpan.Zero;
-    public TimeSpan Duration { get; set; } = TimeSpan.FromSeconds(4.0);
+    private string _id = Guid.NewGuid().ToString("N");
+    private string _text = "Title Text";
+    private string? _subtitleText;
+    private string _fontName = "Segoe UI";
+    private double _fontSize = 48.0;
+    private string _colorHex = "#FFFFFFFF";
+    private string? _backgroundColorHex;
+    private double _positionX = 0.5;
+    private double _positionY = 0.5;
+    private TimeSpan _startTime = TimeSpan.Zero;
+    private TimeSpan _duration = TimeSpan.FromSeconds(4.0);
+    private TitleCardStyle _style = TitleCardStyle.Custom;
+    private TextAnimationType _animation = TextAnimationType.Fade;
+    private double _animationDuration = 0.6;
+    private OverlayAlignment _alignment = OverlayAlignment.Center;
+    private bool _isBold;
+    private bool _isItalic;
+    private string? _borderColorHex;
+    private int _borderWidth;
+    private string? _shadowColorHex;
+    private int _shadowDepth;
+    private int _boxPadding = 12;
+
+    public string Id { get => _id; set => SetProperty(ref _id, value); }
+    public string Text { get => _text; set => SetProperty(ref _text, value); }
+    public string? SubtitleText { get => _subtitleText; set => SetProperty(ref _subtitleText, value); }
+    public string FontName { get => _fontName; set => SetProperty(ref _fontName, value); }
+    public double FontSize { get => _fontSize; set => SetProperty(ref _fontSize, value); }
+    public string ColorHex { get => _colorHex; set => SetProperty(ref _colorHex, value); }
+    public string? BackgroundColorHex { get => _backgroundColorHex; set => SetProperty(ref _backgroundColorHex, value); }
+    public double PositionX { get => _positionX; set => SetProperty(ref _positionX, value); } // Normalized (0.0 to 1.0)
+    public double PositionY { get => _positionY; set => SetProperty(ref _positionY, value); } // Normalized (0.0 to 1.0)
+
+    public TimeSpan StartTime
+    {
+        get => _startTime;
+        set
+        {
+            if (SetProperty(ref _startTime, value))
+            {
+                OnPropertyChanged(nameof(EndTime));
+            }
+        }
+    }
+
+    public TimeSpan Duration
+    {
+        get => _duration;
+        set
+        {
+            if (SetProperty(ref _duration, value))
+            {
+                OnPropertyChanged(nameof(EndTime));
+            }
+        }
+    }
 
     // Styling & Presentation
-    public TitleCardStyle Style { get; set; } = TitleCardStyle.Custom;
-    public TextAnimationType Animation { get; set; } = TextAnimationType.Fade;
-    public double AnimationDuration { get; set; } = 0.6; // Seconds for in/out transitions
-    public OverlayAlignment Alignment { get; set; } = OverlayAlignment.Center;
-    public bool IsBold { get; set; } = false;
-    public bool IsItalic { get; set; } = false;
-    public string? BorderColorHex { get; set; }
-    public int BorderWidth { get; set; } = 0;
-    public string? ShadowColorHex { get; set; }
-    public int ShadowDepth { get; set; } = 0;
-    public int BoxPadding { get; set; } = 12;
+    public TitleCardStyle Style { get => _style; set => SetProperty(ref _style, value); }
+    public TextAnimationType Animation { get => _animation; set => SetProperty(ref _animation, value); }
+    public double AnimationDuration { get => _animationDuration; set => SetProperty(ref _animationDuration, value); }
+    public OverlayAlignment Alignment { get => _alignment; set => SetProperty(ref _alignment, value); }
+    public bool IsBold { get => _isBold; set => SetProperty(ref _isBold, value); }
+    public bool IsItalic { get => _isItalic; set => SetProperty(ref _isItalic, value); }
+    public string? BorderColorHex { get => _borderColorHex; set => SetProperty(ref _borderColorHex, value); }
+    public int BorderWidth { get => _borderWidth; set => SetProperty(ref _borderWidth, value); }
+    public string? ShadowColorHex { get => _shadowColorHex; set => SetProperty(ref _shadowColorHex, value); }
+    public int ShadowDepth { get => _shadowDepth; set => SetProperty(ref _shadowDepth, value); }
+    public int BoxPadding { get => _boxPadding; set => SetProperty(ref _boxPadding, value); }
 
     [JsonIgnore]
     public TimeSpan EndTime => StartTime + Duration;

@@ -1,10 +1,10 @@
 {
-  "version": "1.1.2",
-  "name": "CutCraft v1.1.2 (F11 Full Screen Support & View Controls Release)",
-  "releaseDate": "2026-11-18T18:30:00Z",
-  "releaseNotes": "CutCraft v1.1.2 Release Update:\n- Full Screen mode with F11 Function key: seamlessly toggle borderless full screen from anywhere in the application\n- Escape key exit support: instantly exit full screen or dismiss overlay dialogues\n- Top View menu and player transport toggle: easily enter or exit full screen from the menu bar or player controls\n- Preview viewport double-click support: double-click the preview area to toggle between windowed and full screen\n- Full screen screen reader announcements and status bar reporting\n- Comprehensive test coverage and updated update manifest",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.2/CutCraft-v1.1.2-win-x64.zip",
+  "version": "1.1.3",
+  "name": "CutCraft v1.1.3 (Playback, Timeline, Shortcuts & Export Stability Fixes)",
+  "releaseDate": "2026-11-27T06:00:00Z",
+  "releaseNotes": "CutCraft v1.1.3 Release Update:\n- Fixed keyboard shortcuts intercepting text input while editing captions, title cards, or clip names, and wired Ctrl+N/O/S/E shortcuts\n- Added live INotifyPropertyChanged updates across Clip, CaptionItem, TextOverlay, and Project so timeline, inspector, captions, and duration update immediately\n- Connected Timeline Zoom slider, horizontal scrolling, selected clip border highlight, playhead indicator cursor, and click-to-seek\n- Fixed Clip Properties TransitionIn selector and disabled inspector controls when no clip is selected\n- Added Audio/Music track preview playback, Video SpeedRatio sync, ZoomIn overlay animation, and prevented SyncImportedMediaDimensions from overwriting user trims <= 5s\n- Fixed FFmpeg export crash on still image clips by generating silent audio segments, improved xfade/drawtext safety, and fixed Export dialog preset filters",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.3/CutCraft-v1.1.3-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 989613,
-  "sha256Checksum": "5FFF882608C1324332D52015454D9A1082D62A6DE18445869ABDC9B7A57ED613"
+  "fileSizeBytes": 1000217,
+  "sha256Checksum": "AF8A39FF38AC70C0C45CEF745051F68D28C406E85044B8504E0965277581361C"
 }

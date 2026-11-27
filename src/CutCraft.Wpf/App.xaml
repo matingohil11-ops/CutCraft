@@ -21,6 +21,11 @@
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:HexToBrushConverter x:Key="HexToBrushConverter" />
         <converters:NullOrEmptyToVisibilityConverter x:Key="NullOrEmptyToVisibilityConverter" />
+        <converters:ScaledTimeToPixelConverter x:Key="ScaledTimeToPixelConverter" />
+        <converters:ScaledDurationToWidthConverter x:Key="ScaledDurationToWidthConverter" />
+        <converters:TimelineCanvasWidthConverter x:Key="TimelineCanvasWidthConverter" />
+        <converters:ClipSelectionBrushConverter x:Key="ClipSelectionBrushConverter" />
+        <converters:ClipSelectionThicknessConverter x:Key="ClipSelectionThicknessConverter" />
 
         <sys:Double x:Key="SystemDouble025">0.25</sys:Double>
         <sys:Double x:Key="SystemDouble05">0.5</sys:Double>

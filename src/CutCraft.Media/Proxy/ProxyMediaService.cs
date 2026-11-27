@@ -20,7 +20,7 @@ public class FFmpegProxyMediaService : IProxyMediaService
 
     public FFmpegProxyMediaService(string? ffmpegPath = null, string? proxyCacheDir = null)
     {
-        _ffmpegPath = ffmpegPath ?? "ffmpeg";
+        _ffmpegPath = FFmpegToolLocator.ResolveToolPath(ffmpegPath, "ffmpeg");
         _proxyCacheDir = proxyCacheDir ?? Path.Combine(Path.GetTempPath(), "CutCraft", "Proxies");
 
         if (!Directory.Exists(_proxyCacheDir))

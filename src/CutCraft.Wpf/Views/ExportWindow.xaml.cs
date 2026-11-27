@@ -17,20 +17,42 @@ public partial class ExportWindow : Window
         InitializeComponent();
         _project = project;
 
+        var safeName = SanitizeFileName(project.Name);
         var defaultPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-            $"{project.Name.Replace(" ", "_")}_export.mp4");
+            $"{safeName}_export.mp4");
 
         OutputPathTextBox.Text = defaultPath;
     }
 
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Replace(" ", "_").Trim('_');
+        return string.IsNullOrWhiteSpace(cleaned) ? "cutcraft" : cleaned;
+    }
+
     private void BrowseButton_Click(object sender, RoutedEventArgs e)
     {
+        var selectedTag = (PresetComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "1080p";
+        var (filter, defaultExt) = selectedTag switch
+        {
+            "gif" => ("Animated GIF (*.gif)|*.gif|All files (*.*)|*.*", ".gif"),
+            "mp3" => ("MP3 Audio (*.mp3)|*.mp3|All files (*.*)|*.*", ".mp3"),
+            _ => ("MP4 Video (*.mp4)|*.mp4|All files (*.*)|*.*", ".mp4")
+        };
+
+        var currentFile = Path.GetFileName(OutputPathTextBox.Text);
+        if (string.IsNullOrWhiteSpace(currentFile))
+        {
+            currentFile = $"cutcraft_export{defaultExt}";
+        }
+
         var sfd = new SaveFileDialog
         {
-            Filter = "MP4 Video (*.mp4)|*.mp4|All files (*.*)|*.*",
-            FileName = Path.GetFileName(OutputPathTextBox.Text),
-            DefaultExt = ".mp4"
+            Filter = filter,
+            FileName = currentFile,
+            DefaultExt = defaultExt
         };
 
         if (sfd.ShowDialog() == true)
@@ -45,8 +67,16 @@ public partial class ExportWindow : Window
 
         var selectedTag = (PresetComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "1080p";
         var currentPath = OutputPathTextBox.Text;
-        var dir = Path.GetDirectoryName(currentPath) ?? "";
+        var dir = Path.GetDirectoryName(currentPath);
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            dir = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        }
         var baseName = Path.GetFileNameWithoutExtension(currentPath);
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            baseName = $"{SanitizeFileName(_project.Name)}_export";
+        }
 
         if (selectedTag == "gif")
         {

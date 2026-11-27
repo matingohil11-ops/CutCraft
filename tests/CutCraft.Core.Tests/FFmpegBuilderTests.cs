@@ -122,4 +122,57 @@ public class FFmpegBuilderTests
             try { File.Delete(tempAudio); } catch { }
         }
     }
+
+    [Fact]
+    public void BuildExportCommand_WithImageClipOnVideoTrack_DoesNotMapMissingAudioStream()
+    {
+        var project = Project.CreateDefault("Image Export Test");
+        var videoTrack = project.Tracks[0];
+        var tempImage = Path.Combine(Path.GetTempPath(), "test_slide.png");
+        var tempVideo = Path.Combine(Path.GetTempPath(), "test_clip.mp4");
+        File.WriteAllText(tempImage, "dummy-image");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            videoTrack.Clips.Add(new Clip
+            {
+                Name = "Title Slide.png",
+                AssetPath = tempImage,
+                Type = AssetType.Image,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(4),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            videoTrack.Clips.Add(new Clip
+            {
+                Name = "Main Clip.mp4",
+                AssetPath = tempVideo,
+                Type = AssetType.Video,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(6),
+                TimelineStart = TimeSpan.FromSeconds(4)
+            });
+
+            var builder = new FFmpegFilterGraphBuilder();
+            var settings = new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "image_mix_out.mp4")
+            };
+
+            var command = builder.BuildExportCommand(project, settings);
+
+            Assert.NotNull(command);
+            Assert.DoesNotContain("[0:a]", command.FilterComplex);
+            Assert.Contains("anullsrc=r=48000:cl=stereo:d=4.000[a_seg_0]", command.FilterComplex);
+            Assert.Contains("[1:a]", command.FilterComplex);
+            Assert.Contains("concat=n=2:v=0:a=1", command.FilterComplex);
+        }
+        finally
+        {
+            try { File.Delete(tempImage); } catch { }
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
 }

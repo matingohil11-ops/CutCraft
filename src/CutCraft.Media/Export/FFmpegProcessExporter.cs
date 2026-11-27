@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -21,7 +22,7 @@ public class FFmpegProcessExporter : IMediaExporter
 
     public FFmpegProcessExporter(string? ffmpegPath = null)
     {
-        _ffmpegPath = ffmpegPath ?? "ffmpeg";
+        _ffmpegPath = FFmpegToolLocator.ResolveToolPath(ffmpegPath, "ffmpeg");
         _builder = new FFmpegFilterGraphBuilder();
     }
 
@@ -109,6 +110,11 @@ public class FFmpegProcessExporter : IMediaExporter
             }
             result.Success = false;
             result.ErrorMessage = "Export was canceled by user.";
+        }
+        catch (Win32Exception)
+        {
+            result.Success = false;
+            result.ErrorMessage = "FFmpeg executable was not found. Please install FFmpeg (for example: 'winget install Gyan.FFmpeg') or place ffmpeg.exe in the CutCraft application folder.";
         }
         catch (Exception ex)
         {

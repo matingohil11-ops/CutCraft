@@ -47,6 +47,12 @@ public class FFmpegFilterGraphBuilder
         if (baseVideoTrack != null)
         {
             var orderedClips = baseVideoTrack.Clips.OrderBy(c => c.TimelineStart).ToList();
+            bool hasUnmutedAudioSourceClip = orderedClips.Any(c =>
+                !c.IsMuted &&
+                c.Type != AssetType.Image &&
+                !string.IsNullOrEmpty(c.AssetPath) &&
+                File.Exists(c.AssetPath));
+
             for (int i = 0; i < orderedClips.Count; i++)
             {
                 var clip = orderedClips[i];
@@ -84,8 +90,17 @@ public class FFmpegFilterGraphBuilder
                 filterGraph.Append($"[{inIdx}:v]{string.Join(",", vFilters)}[{vLabel}];\n");
                 baseVideoSegments.Add($"[{vLabel}]");
 
-                // Audio filters
-                if (!clip.IsMuted)
+                // Audio filters (images have no audio stream; emit silent segment if needed to preserve timeline sync)
+                if (clip.Type == AssetType.Image || clip.IsMuted)
+                {
+                    if (hasUnmutedAudioSourceClip)
+                    {
+                        var segDur = Math.Max(0.1, clip.TimelineDuration.TotalSeconds);
+                        filterGraph.Append($"anullsrc=r=48000:cl=stereo:d={segDur.ToString("F3", CultureInfo.InvariantCulture)}[{aLabel}];\n");
+                        baseAudioSegments.Add($"[{aLabel}]");
+                    }
+                }
+                else
                 {
                     var aFilters = new List<string>();
                     aFilters.Add($"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
@@ -121,7 +136,10 @@ public class FFmpegFilterGraphBuilder
         // Connect base video segments with transitions (xfade) or concat
         if (baseVideoSegments.Count > 1)
         {
-            var orderedClips = baseVideoTrack!.Clips.OrderBy(c => c.TimelineStart).ToList();
+            var orderedClips = baseVideoTrack!.Clips
+                .Where(c => !string.IsNullOrEmpty(c.AssetPath) && File.Exists(c.AssetPath))
+                .OrderBy(c => c.TimelineStart)
+                .ToList();
             bool hasXfade = orderedClips.Any(c => c.TransitionIn != null && c.TransitionIn.Type != TransitionType.None);
 
             if (hasXfade)
@@ -135,7 +153,8 @@ public class FFmpegFilterGraphBuilder
                     var nextSeg = baseVideoSegments[i].Trim('[', ']');
                     string xfadeOut = $"v_xfade_{i}";
                     var trans = orderedClips[i].TransitionIn ?? new Transition { Type = TransitionType.CrossFade, Duration = TimeSpan.FromSeconds(1) };
-                    double transDur = Math.Min(trans.Duration.TotalSeconds, orderedClips[i].TimelineDuration.TotalSeconds * 0.5);
+                    double maxAllowedTrans = Math.Min(orderedClips[i - 1].TimelineDuration.TotalSeconds, orderedClips[i].TimelineDuration.TotalSeconds) * 0.5;
+                    double transDur = Math.Max(0.1, Math.Min(trans.Duration.TotalSeconds, maxAllowedTrans));
                     double offset = Math.Max(0.1, runningOffset - transDur);
 
                     string transName = trans.ToFFmpegXfadeTransition();
@@ -158,7 +177,8 @@ public class FFmpegFilterGraphBuilder
         }
         else
         {
-            filterGraph.Append($"color=c=black:s={width}x{height}:r={fps}:d=5[v_empty];\n");
+            var emptyDur = Math.Max(1.0, project.Duration.TotalSeconds);
+            filterGraph.Append($"color=c=black:s={width}x{height}:r={fps.ToString("F2", CultureInfo.InvariantCulture)}:d={emptyDur.ToString("F2", CultureInfo.InvariantCulture)}[v_empty];\n");
             currentBaseVideoOut = "v_empty";
         }
 
@@ -181,6 +201,8 @@ public class FFmpegFilterGraphBuilder
                 int posX = (int)(clip.PositionX * (width - ovW));
                 int posY = (int)(clip.PositionY * (height - ovH));
 
+                double inSec = clip.InPoint.TotalSeconds;
+                double outSec = clip.OutPoint.TotalSeconds;
                 double tStart = clip.TimelineStart.TotalSeconds;
                 double tEnd = clip.TimelineEnd.TotalSeconds;
 
@@ -189,6 +211,8 @@ public class FFmpegFilterGraphBuilder
                 {
                     ovFilters.Add("loop=loop=-1:size=1:start=0");
                 }
+                ovFilters.Add($"trim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
+                ovFilters.Add($"setpts=PTS-STARTPTS+{tStart.ToString("F3", CultureInfo.InvariantCulture)}/TB");
                 ovFilters.Add($"scale={ovW}:{ovH}:force_original_aspect_ratio=decrease");
                 if (clip.Opacity < 0.99)
                 {
@@ -196,7 +220,7 @@ public class FFmpegFilterGraphBuilder
                 }
 
                 filterGraph.Append($"[{ovInput}:v]{string.Join(",", ovFilters)}[{ovPrepared}];\n");
-                filterGraph.Append($"[{overlayCompOut}][{ovPrepared}]overlay={posX}:{posY}:enable='between(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)},{tEnd.ToString("F3", CultureInfo.InvariantCulture)})'[{nextComp}];\n");
+                filterGraph.Append($"[{overlayCompOut}][{ovPrepared}]overlay={posX}:{posY}:eof_action=pass:enable='between(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)},{tEnd.ToString("F3", CultureInfo.InvariantCulture)})'[{nextComp}];\n");
 
                 overlayCompOut = nextComp;
                 overlayIdx++;
@@ -208,6 +232,8 @@ public class FFmpegFilterGraphBuilder
         for (int i = 0; i < project.Overlays.Count; i++)
         {
             var overlay = project.Overlays[i];
+            if (string.IsNullOrWhiteSpace(overlay.Text)) continue;
+
             string nextTextOut = $"v_txt_{i}";
             int posX = (int)(overlay.PositionX * width);
             int posY = (int)(overlay.PositionY * height);
@@ -221,7 +247,7 @@ public class FFmpegFilterGraphBuilder
             var drawTextParts = new List<string>
             {
                 $"text='{safeText}'",
-                $"fontsize={overlay.FontSize}",
+                $"fontsize={overlay.FontSize.ToString("F0", CultureInfo.InvariantCulture)}",
                 $"fontcolor={color}"
             };
 
@@ -301,7 +327,7 @@ public class FFmpegFilterGraphBuilder
                 var safeSub = EscapeDrawText(overlay.SubtitleText);
                 var subFontSize = Math.Max(14, (int)(overlay.FontSize * 0.65));
                 var subPosY = posY + (int)overlay.FontSize + 8;
-                var drawSub = $"drawtext=text='{safeSub}':fontsize={subFontSize}:fontcolor=0x00BCF9:x={posX}:y={subPosY}:enable='between(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)},{tEnd.ToString("F3", CultureInfo.InvariantCulture)})'";
+                var drawSub = $"drawtext=text='{safeSub}':fontsize={subFontSize}:fontcolor=0x00BCF9:x={xExpr}:y={subPosY}:enable='between(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)},{tEnd.ToString("F3", CultureInfo.InvariantCulture)})'";
                 filterGraph.Append($"[{textCompOut}]{drawSub}[{nextSubOut}];\n");
                 textCompOut = nextSubOut;
             }
@@ -314,6 +340,8 @@ public class FFmpegFilterGraphBuilder
             int capIdx = 0;
             foreach (var cap in project.Captions.OrderBy(c => c.StartTime))
             {
+                if (string.IsNullOrWhiteSpace(cap.Text)) continue;
+
                 string nextCapOut = $"v_cap_{capIdx}";
                 double tStart = cap.StartTime.TotalSeconds;
                 double tEnd = cap.EndTime.TotalSeconds;
@@ -379,7 +407,7 @@ public class FFmpegFilterGraphBuilder
                 aFilters.Add("asetpts=PTS-STARTPTS");
                 if (delayMs > 0)
                 {
-                    aFilters.Add($"adelay={delayMs:F0}|{delayMs:F0}");
+                    aFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
                 }
                 if (Math.Abs(clip.Volume - 1.0) > 0.01)
                 {
@@ -646,9 +674,11 @@ public class FFmpegFilterGraphBuilder
         }
     }
 
-    private static string EscapeDrawText(string text)
+    private static string EscapeDrawText(string? text)
     {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
         return text
+            .Replace("\r", string.Empty)
             .Replace("\\", "\\\\")
             .Replace("'", "\\'")
             .Replace(":", "\\:")

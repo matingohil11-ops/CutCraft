@@ -233,4 +233,50 @@ public class ProjectAndCommandTests
         commandManager.Undo();
         Assert.Equal(TimeSpan.FromSeconds(5), clip.TimelineStart);
     }
+
+    [Fact]
+    public void Models_RaisePropertyChanged_ForTimelineAndInspectorBindings()
+    {
+        var clip = new Clip
+        {
+            Name = "Clip",
+            InPoint = TimeSpan.Zero,
+            OutPoint = TimeSpan.FromSeconds(10),
+            TimelineStart = TimeSpan.Zero,
+            Speed = 1.0
+        };
+
+        var clipProps = new List<string>();
+        clip.PropertyChanged += (_, e) => { if (e.PropertyName != null) clipProps.Add(e.PropertyName); };
+
+        clip.Speed = 2.0;
+        Assert.Contains(nameof(Clip.Speed), clipProps);
+        Assert.Contains(nameof(Clip.TimelineDuration), clipProps);
+        Assert.Contains(nameof(Clip.TimelineEnd), clipProps);
+
+        clip.TimelineStart = TimeSpan.FromSeconds(3);
+        Assert.Contains(nameof(Clip.TimelineStart), clipProps);
+        Assert.Contains(nameof(Clip.TimelineEnd), clipProps);
+
+        var caption = new CaptionItem(1, TimeSpan.Zero, TimeSpan.FromSeconds(2), "Hello");
+        var capProps = new List<string>();
+        caption.PropertyChanged += (_, e) => { if (e.PropertyName != null) capProps.Add(e.PropertyName); };
+        caption.Text = "Updated caption text that is significantly longer for reading speed checks";
+        Assert.Contains(nameof(CaptionItem.Text), capProps);
+        Assert.Contains(nameof(CaptionItem.CharactersPerSecond), capProps);
+        Assert.Contains(nameof(CaptionItem.HasReadingSpeedWarning), capProps);
+
+        var overlay = new TextOverlay { StartTime = TimeSpan.Zero, Duration = TimeSpan.FromSeconds(3) };
+        var ovProps = new List<string>();
+        overlay.PropertyChanged += (_, e) => { if (e.PropertyName != null) ovProps.Add(e.PropertyName); };
+        overlay.Duration = TimeSpan.FromSeconds(5);
+        Assert.Contains(nameof(TextOverlay.Duration), ovProps);
+        Assert.Contains(nameof(TextOverlay.EndTime), ovProps);
+
+        var project = Project.CreateDefault("Notify Test");
+        var projProps = new List<string>();
+        project.PropertyChanged += (_, e) => { if (e.PropertyName != null) projProps.Add(e.PropertyName); };
+        project.NotifyDurationChanged();
+        Assert.Contains(nameof(Project.Duration), projProps);
+    }
 }

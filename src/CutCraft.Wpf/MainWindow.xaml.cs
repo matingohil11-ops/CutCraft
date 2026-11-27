@@ -17,6 +17,12 @@ public partial class MainWindow : Window
     private TimeSpan? _pendingSeekPosition;
     private DateTime _lastSeekTime = DateTime.MinValue;
 
+    private string? _currentAudioSource;
+    private bool _isAudioElementPlaying;
+    private bool _audioOpened;
+    private TimeSpan? _pendingAudioSeekPosition;
+    private DateTime _lastAudioSeekTime = DateTime.MinValue;
+
     private bool _isFullScreen;
     private WindowState _previousWindowState = WindowState.Normal;
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
@@ -31,6 +37,7 @@ public partial class MainWindow : Window
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         Vm.PreviewStateChanged += OnPreviewStateChanged;
+        Vm.AudioPreviewStateChanged += OnAudioPreviewStateChanged;
         Vm.ToggleFullScreenRequested += (s, args) => ToggleFullScreen();
         Vm.ExitFullScreenRequested += (s, args) => ExitFullScreen();
 
@@ -48,6 +55,7 @@ public partial class MainWindow : Window
             var targetPos = _pendingSeekPosition ?? Vm.ActiveVideoPosition;
             try
             {
+                VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
                 VideoPreviewElement.Position = targetPos;
                 if (Vm.IsPlaying)
                 {
@@ -77,8 +85,11 @@ public partial class MainWindow : Window
                 var proxyPath = await Vm.GenerateProxyForActiveClipAsync();
                 if (!string.IsNullOrEmpty(proxyPath) && File.Exists(proxyPath))
                 {
-                    _currentMediaSource = proxyPath;
-                    VideoPreviewElement.Source = new Uri(proxyPath, UriKind.Absolute);
+                    if (!string.Equals(_currentMediaSource, proxyPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _currentMediaSource = proxyPath;
+                        VideoPreviewElement.Source = new Uri(proxyPath, UriKind.Absolute);
+                    }
                     return;
                 }
             }
@@ -87,6 +98,37 @@ public partial class MainWindow : Window
             Vm.Notifier.Announce($"Media preview notice: {msg}");
             Vm.PreviewOverlayMessage = $"Playback notice: {msg}";
             Vm.HasActiveVideo = false;
+        };
+
+        AudioPreviewElement.MediaOpened += (s, args) =>
+        {
+            _audioOpened = true;
+            var targetPos = _pendingAudioSeekPosition ?? Vm.ActiveAudioPosition;
+            try
+            {
+                AudioPreviewElement.IsMuted = Vm.ActiveAudioIsMuted;
+                AudioPreviewElement.Volume = Vm.ActiveAudioVolume;
+                AudioPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveAudioSpeed, 0.1, 8.0);
+                AudioPreviewElement.Position = targetPos;
+                if (Vm.IsPlaying)
+                {
+                    AudioPreviewElement.Play();
+                    _isAudioElementPlaying = true;
+                }
+                else
+                {
+                    AudioPreviewElement.Pause();
+                    _isAudioElementPlaying = false;
+                }
+            }
+            catch { }
+            _pendingAudioSeekPosition = null;
+        };
+
+        AudioPreviewElement.MediaFailed += (s, args) =>
+        {
+            _audioOpened = false;
+            _isAudioElementPlaying = false;
         };
 
         // Check for updates on startup if enabled in settings
@@ -143,6 +185,7 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 Vm.PreviewOverlayMessage = $"Failed to preview image: {ex.Message}";
+                Vm.HasActiveVideo = false;
             }
             return;
         }
@@ -151,7 +194,7 @@ public partial class MainWindow : Window
         ImagePreviewElement.Visibility = Visibility.Collapsed;
         VideoPreviewElement.Visibility = Visibility.Visible;
 
-        // Apply clip volume and mute state to preview player
+        // Apply clip volume, mute state, and playback speed ratio to preview player
         var activeClip = Vm.CurrentProject.Tracks
             .Where(t => t.Type == TrackType.Video && !t.IsMuted)
             .SelectMany(t => t.Clips)
@@ -162,6 +205,11 @@ public partial class MainWindow : Window
             VideoPreviewElement.IsMuted = activeClip.IsMuted;
             VideoPreviewElement.Volume = activeClip.IsMuted ? 0.0 : Math.Clamp(activeClip.Volume * Vm.CurrentProject.MasterVolume, 0.0, 1.0);
         }
+        try
+        {
+            VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
+        }
+        catch { }
 
         if (_currentMediaSource != sourcePath)
         {
@@ -221,7 +269,97 @@ public partial class MainWindow : Window
                     VideoPreviewElement.Pause();
                     _isMediaElementPlaying = false;
                 }
-                VideoPreviewElement.Position = position;
+                if ((VideoPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
+                {
+                    VideoPreviewElement.Position = position;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void OnAudioPreviewStateChanged(string? sourcePath, TimeSpan position, bool isPlaying)
+    {
+        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
+        {
+            if (_currentAudioSource != null)
+            {
+                try
+                {
+                    AudioPreviewElement.Stop();
+                    AudioPreviewElement.Source = null;
+                }
+                catch { }
+                _currentAudioSource = null;
+                _audioOpened = false;
+                _isAudioElementPlaying = false;
+            }
+            return;
+        }
+
+        try
+        {
+            AudioPreviewElement.IsMuted = Vm.ActiveAudioIsMuted;
+            AudioPreviewElement.Volume = Vm.ActiveAudioVolume;
+            AudioPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveAudioSpeed, 0.1, 8.0);
+        }
+        catch { }
+
+        if (_currentAudioSource != sourcePath)
+        {
+            _currentAudioSource = sourcePath;
+            _audioOpened = false;
+            _isAudioElementPlaying = false;
+            _pendingAudioSeekPosition = position;
+            try
+            {
+                AudioPreviewElement.Source = new Uri(sourcePath, UriKind.Absolute);
+            }
+            catch
+            {
+                _currentAudioSource = null;
+            }
+            return;
+        }
+
+        if (!_audioOpened)
+        {
+            _pendingAudioSeekPosition = position;
+            return;
+        }
+
+        try
+        {
+            if (isPlaying)
+            {
+                if (!_isAudioElementPlaying)
+                {
+                    AudioPreviewElement.Position = position;
+                    AudioPreviewElement.Play();
+                    _isAudioElementPlaying = true;
+                    _lastAudioSeekTime = DateTime.UtcNow;
+                }
+                else if (DateTime.UtcNow - _lastAudioSeekTime > TimeSpan.FromMilliseconds(500))
+                {
+                    var drift = (AudioPreviewElement.Position - position).Duration();
+                    if (drift > TimeSpan.FromMilliseconds(1200))
+                    {
+                        AudioPreviewElement.Position = position;
+                        _lastAudioSeekTime = DateTime.UtcNow;
+                    }
+                }
+            }
+            else
+            {
+                if (_isAudioElementPlaying)
+                {
+                    AudioPreviewElement.Pause();
+                    _isAudioElementPlaying = false;
+                }
+                if ((AudioPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
+                {
+                    AudioPreviewElement.Position = position;
+                }
             }
         }
         catch { }
@@ -389,6 +527,20 @@ public partial class MainWindow : Window
                 Vm.SelectedTrack = track;
             }
             Vm.Notifier.Announce($"Selected clip: {clip.Name}");
+            e.Handled = true;
+        }
+    }
+
+    private void TimelineTrack_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || sender is not FrameworkElement element) return;
+        var pos = e.GetPosition(element);
+        double zoom = Math.Max(1.0, Vm.ZoomLevel);
+        double seconds = Math.Max(0.0, pos.X / zoom);
+        Vm.SeekTo(TimeSpan.FromSeconds(seconds));
+        if (element.DataContext is Track track)
+        {
+            Vm.SelectedTrack = track;
         }
     }
 
@@ -464,6 +616,30 @@ public partial class MainWindow : Window
             ToggleFullScreen();
             e.Handled = true;
             return;
+        }
+
+        // Global File menu Ctrl shortcuts
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.O:
+                    OpenProject_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.S:
+                    SaveProject_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.E:
+                    Export_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+                case Key.M:
+                    AddMusicAtPlayhead_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
+            }
         }
 
         // Allow text fields to receive Space and typing keystrokes without interception
@@ -554,13 +730,13 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 return;
 
-            case Key.Delete when Keyboard.Modifiers == ModifierKeys.None:
-                Vm.DeleteSelectedClip();
+            case Key.N when Keyboard.Modifiers == ModifierKeys.None:
+                Vm.ToggleSnapping();
                 e.Handled = true;
                 return;
 
-            case Key.M when (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control:
-                AddMusicAtPlayhead_Click(this, new RoutedEventArgs());
+            case Key.Delete when Keyboard.Modifiers == ModifierKeys.None:
+                Vm.DeleteSelectedClip();
                 e.Handled = true;
                 return;
 
