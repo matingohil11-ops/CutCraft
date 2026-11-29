@@ -532,17 +532,23 @@
                     </Grid.RowDefinitions>
 
                     <!-- Preview Viewport Screen -->
-                    <Border Grid.Row="0" Background="#0A0A0A" Margin="8" CornerRadius="3" ClipToBounds="True">
+                    <Border Grid.Row="0" Background="#0A0A0A" Margin="8" CornerRadius="3">
                         <Grid x:Name="PreviewContainer" AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver"
                               MouseLeftButtonDown="PreviewContainer_MouseLeftButtonDown">
-                            <!-- MediaElement Video Player -->
+                            <!-- MediaElement Video Player --
+                                 Win11 fix: ScrubbingEnabled=False prevents black frames on DX12/WDDM 3 GPU compositor.
+                                 Win11 fix: ClipToBounds removed from parent Border — extra composition layer suppresses video surface.
+                                 RenderOptions: force high-quality bitmap scaling and hardware-tier rendering. -->
                             <MediaElement x:Name="VideoPreviewElement"
                                           LoadedBehavior="Manual"
                                           UnloadedBehavior="Manual"
-                                          ScrubbingEnabled="True"
+                                          ScrubbingEnabled="False"
                                           Stretch="Uniform"
                                           HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
+                                          VerticalAlignment="Center"
+                                          RenderOptions.BitmapScalingMode="HighQuality"
+                                          RenderOptions.EdgeMode="Aliased"
+                                          RenderOptions.ClearTypeHint="Enabled" />
 
                             <!-- Auxiliary MediaElement for Audio / Music Track Playback -->
                             <MediaElement x:Name="AudioPreviewElement"

@@ -1,4 +1,4 @@
-# CutCraft - Accessible C# Desktop Video Editor
+﻿# CutCraft - Accessible C# Desktop Video Editor
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
 [![UI-WPF](https://img.shields.io/badge/UI-WPF-0078D7)](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/)
@@ -127,6 +127,15 @@ CutCraft/
   - Player transport control full-screen button (`⛶`) and header Quick Action button
   - Preview viewport double-click gesture support to enter and exit full screen
   - Live screen reader and status bar announcements for entering/exiting full screen mode
+- [x] **Phase 16: Windows 11 & Windows 10 Compatibility Fixes (v1.1.4)**
+  - **Windows 11 Fix:** Removed `ClipToBounds` from preview `Border` - extra GPU composition layer was suppressing video surface on DirectX 12 / WDDM 3.x driver stack
+  - **Windows 11 Fix:** Disabled `ScrubbingEnabled` on `MediaElement`; scrubbing path conflicts with Windows 11 GPU compositor causing black frames; replaced with manual position-driving for frame-accurate seeking
+  - **Windows 11 Fix:** Added `RenderOptions` hints (`BitmapScalingMode=HighQuality`, `EdgeMode=Aliased`) for correct hardware-accelerated rendering on high-DPI / HDR monitors
+  - **Windows 11 Fix:** Deferred `Play()` call with `Dispatcher.BeginInvoke(DispatcherPriority.Loaded)` to clear compositor race condition black-video bug on startup
+  - **Windows 10 Fix:** App is now **self-contained** - .NET 10 runtime is bundled in the release ZIP, no separate .NET 10 install needed on Windows 10
+  - **Windows 10 Fix:** Added OS version guard - shows friendly error dialog if Windows build < 17763 (1809)
+  - **Windows 10 Fix:** `RenderOptions.ProcessRenderMode = Default` set on startup to prevent WPF falling back to software renderer on Windows 10 GPU configurations
+  - Added rendering tier diagnostics and detailed HRESULT logging to crash log
 
 ---
 

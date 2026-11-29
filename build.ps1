@@ -41,7 +41,7 @@ if ($RunTests) {
 if ($Publish) {
     Write-Host "`n[3/3] Publishing Standalone Windows App..." -ForegroundColor Yellow
     $publishDir = Join-Path $scriptRoot "publish\win-x64"
-    & $dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c $Configuration --no-build -o $publishDir
+    & $dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c $Configuration -r win-x64 --self-contained true -o $publishDir
     Write-Host "`nPublished executable ready at: $publishDir\CutCraft.exe" -ForegroundColor Green
 }
 

@@ -53,22 +53,32 @@ public partial class MainWindow : Window
             }
 
             var targetPos = _pendingSeekPosition ?? Vm.ActiveVideoPosition;
-            try
+
+            // Defer Play/Pause past the WPF compositor settling frame.
+            // On Windows 10 and Windows 11 (DX12/WDDM 3), calling Play() synchronously
+            // in MediaOpened can cause a black video frame or dispatcher deadlock.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, (Action)(() =>
             {
-                VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
-                VideoPreviewElement.Position = targetPos;
-                if (Vm.IsPlaying)
+                try
                 {
-                    VideoPreviewElement.Play();
-                    _isMediaElementPlaying = true;
+                    VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
+                    VideoPreviewElement.Position = targetPos;
+                    if (Vm.IsPlaying)
+                    {
+                        VideoPreviewElement.Play();
+                        _isMediaElementPlaying = true;
+                    }
+                    else
+                    {
+                        VideoPreviewElement.Pause();
+                        // Explicit seek required since ScrubbingEnabled=False (Win11 black-frame fix).
+                        // ScrubbingEnabled=False disables the internal scrub path; we drive position manually.
+                        VideoPreviewElement.Position = targetPos;
+                        _isMediaElementPlaying = false;
+                    }
                 }
-                else
-                {
-                    VideoPreviewElement.Pause();
-                    _isMediaElementPlaying = false;
-                }
-            }
-            catch { }
+                catch { }
+            }));
             _pendingSeekPosition = null;
         };
 
@@ -77,6 +87,11 @@ public partial class MainWindow : Window
             _mediaOpened = false;
             _isMediaElementPlaying = false;
             var msg = args.ErrorException?.Message ?? "Unsupported video format or codec";
+            var hResult = args.ErrorException?.HResult ?? 0;
+
+            // Log codec / HRESULT details to crash log for diagnostics
+            CutCraft.Core.Diagnostics.CrashLogger.LogWarning(
+                $"[VideoPreviewElement.MediaFailed] HRESULT=0x{hResult:X8} | {msg} | Source={_currentMediaSource}");
 
             // If format is unsupported natively by MediaElement, attempt transparent ultrafast proxy generation
             try
@@ -269,6 +284,7 @@ public partial class MainWindow : Window
                     VideoPreviewElement.Pause();
                     _isMediaElementPlaying = false;
                 }
+                // ScrubbingEnabled=False (Win11 fix): manually set Position for frame-accurate seeking when paused.
                 if ((VideoPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
                 {
                     VideoPreviewElement.Position = position;
