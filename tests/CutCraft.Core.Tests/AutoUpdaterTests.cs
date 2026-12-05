@@ -310,7 +310,7 @@ public class AutoUpdaterTests
             };
 
             double lastReportedProgress = 0.0;
-            var progress = new Progress<double>(p => lastReportedProgress = p);
+            var progress = new SynchronousProgress<double>(p => lastReportedProgress = p);
 
             var targetFile = await updater.DownloadUpdateAsync(update, destinationDir, progress);
 
@@ -371,5 +371,10 @@ public class AutoUpdaterTests
                 Directory.Delete(tempDir, true);
             }
         }
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 }
