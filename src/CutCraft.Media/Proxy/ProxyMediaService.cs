@@ -52,18 +52,34 @@ public class FFmpegProxyMediaService : IProxyMediaService
             FileName = _ffmpegPath,
             Arguments = arguments,
             RedirectStandardError = true,
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = false,
             UseShellExecute = false,
             CreateNoWindow = true
         };
 
         using var process = new Process { StartInfo = psi };
-        process.Start();
-        await process.WaitForExitAsync(ct);
-
-        if (process.ExitCode == 0 && File.Exists(proxyPath))
+        try
         {
-            return proxyPath;
+            process.ErrorDataReceived += (_, _) => { };
+            process.Start();
+            process.BeginErrorReadLine();
+            await process.WaitForExitAsync(ct);
+            process.WaitForExit();
+
+            if (process.ExitCode == 0 && File.Exists(proxyPath))
+            {
+                progress?.Report(1.0);
+                return proxyPath;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(true); } catch { }
+            throw;
+        }
+        catch
+        {
+            // Fallback to original if ffmpeg is unavailable or proxy generation fails
         }
 
         // Fallback to original if proxy generation fails

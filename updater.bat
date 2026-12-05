@@ -23,13 +23,8 @@ if "%DO_RESTART%"=="" (
 )
 
 echo [1/3] Waiting for CutCraft to close...
-:waitloop
 if not "%TARGET_PID%"=="" (
-    tasklist /fi "PID eq %TARGET_PID%" 2>nul | find "%TARGET_PID%" >nul
-    if !ERRORLEVEL! EQU 0 (
-        timeout /t 1 /nobreak >nul
-        goto waitloop
-    )
+    powershell -NoProfile -Command "Wait-Process -Id %TARGET_PID% -Timeout 30 -ErrorAction SilentlyContinue"
 ) else (
     timeout /t 2 /nobreak >nul
 )

@@ -1,10 +1,10 @@
 {
-  "version": "1.1.4",
-  "name": "CutCraft v1.1.4 (Windows 11 Video Rendering Fix & Windows 10 Compatibility Fix)",
-  "releaseDate": "2026-11-29T17:00:00Z",
-  "releaseNotes": "CutCraft v1.1.4 Release Update:\n- [Windows 11 Fix] Fixed video preview not rendering (black/blank screen) caused by ClipToBounds composition layer conflict with DX12/WDDM 3.x GPU rendering pipeline\n- [Windows 11 Fix] Disabled ScrubbingEnabled on MediaElement (caused black frames on Windows 11 GPU compositor); position scrubbing is now driven manually for frame-accuracy\n- [Windows 11 Fix] Added RenderOptions hints (BitmapScalingMode=HighQuality, EdgeMode=Aliased) on video preview element for correct hardware-accelerated rendering\n- [Windows 11 Fix] Deferred Play() call past WPF compositor settling frame to eliminate black video race condition on startup\n- [Windows 10 Fix] App is now published self-contained: .NET 10 runtime is bundled in the ZIP — no separate runtime installation required on Windows 10\n- [Windows 10 Fix] Added OS version guard: shows friendly dialog if Windows version is below 10.0.17763 (1809)\n- [Windows 10 Fix] Set RenderOptions.ProcessRenderMode=Default on startup to prevent WPF falling back to software renderer on Windows 10 GPU drivers\n- Added rendering tier diagnostics to crash log for future troubleshooting\n- Added detailed HRESULT logging to crash log when video MediaFailed fires",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.4/CutCraft-v1.1.4-win-x64.zip",
+  "version": "1.1.5",
+  "name": "CutCraft v1.1.5 (Bug Fixes & Stability Release)",
+  "releaseDate": "2026-12-05T18:10:00Z",
+  "releaseNotes": "CutCraft v1.1.5 Bug Fixes & Stability Release:\n- Fixed CutCraft.Wpf target framework build error (NETSDK1135) and aligned version numbers across app and updater\n- Fixed offline update check falsely falling back to local manifest instead of reporting network error\n- Fixed auto-updater script running from temp path and waiting accurately for process exit\n- Fixed CommandManager undo history order corruption when exceeding max history\n- Fixed FFmpeg export unconnected filtergraph pads for GIF and MP3-only exports, xfade audio/video sync via acrossfade, zoompan frame-count bug, and process stdout pipe deadlock\n- Fixed proxy media generation AssetId mismatch and stderr deadlock\n- Fixed subtitle overlap warning flag persistence, case-insensitive $ replacement, and UTF-8 BOM parsing\n- Fixed WPF preview audio fade/mute sync and media failed proxy retry guard",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.5/CutCraft-v1.1.5-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 0,
-  "sha256Checksum": ""
+  "fileSizeBytes": 179160037,
+  "sha256Checksum": "96DA0138254DA23F0998BB8D85CA68C7F40DA4C407CD595A9B731F30D751194C"
 }

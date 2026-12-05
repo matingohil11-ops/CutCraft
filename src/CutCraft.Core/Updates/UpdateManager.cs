@@ -8,8 +8,8 @@ namespace CutCraft.Core.Updates;
 
 public class UpdateManager
 {
-    public const string CurrentVersionString = "1.1.3";
-    public static readonly Version CurrentVersion = new(1, 1, 3);
+    public const string CurrentVersionString = "1.1.5";
+    public static readonly Version CurrentVersion = new(1, 1, 5);
 
     public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft/main/update-manifest.json";
     public string LocalFallbackManifestPath { get; set; } = "update-manifest.json";
@@ -21,7 +21,7 @@ public class UpdateManager
         _httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
         {
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "CutCraft-AutoUpdater/1.1.3");
+            _httpClient.DefaultRequestHeaders.Add("User-Agent", $"CutCraft-AutoUpdater/{CurrentVersionString}");
         }
     }
 
@@ -81,30 +81,6 @@ public class UpdateManager
             else
             {
                 failureReason = $"Local manifest file not found: {localPath}";
-            }
-        }
-
-        // If remote check failed, only check local fallback if it was explicitly configured and exists
-        if (updateInfo == null && isRemote && !string.IsNullOrWhiteSpace(LocalFallbackManifestPath))
-        {
-            var fallbackPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, LocalFallbackManifestPath);
-            if (File.Exists(fallbackPath))
-            {
-                try
-                {
-                    var json = await File.ReadAllTextAsync(fallbackPath);
-                    updateInfo = JsonSerializer.Deserialize<UpdateInfo>(json, new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true
-                    });
-                    // Fallback recovered, clear failureReason
-                    if (updateInfo != null)
-                    {
-                        isNetworkError = false;
-                        failureReason = null;
-                    }
-                }
-                catch { }
             }
         }
 
@@ -325,7 +301,17 @@ public class UpdateManager
             }
         }
 
-        // 5. Verify integrity (SHA-256 Checksum)
+        // 5. Verify integrity (File size and SHA-256 Checksum)
+        if (update.FileSizeBytes > 0)
+        {
+            var actualSize = new FileInfo(tempFile).Length;
+            if (actualSize != update.FileSizeBytes)
+            {
+                try { File.Delete(tempFile); } catch { }
+                throw new InvalidOperationException($"Download integrity error: expected {update.FileSizeBytes} bytes, received {actualSize} bytes. Installation aborted.");
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(update.Sha256Checksum))
         {
             var actualChecksum = ComputeSha256(tempFile);
@@ -369,21 +355,19 @@ public class UpdateManager
                 return false;
             }
 
-            var appDir = AppDomain.CurrentDomain.BaseDirectory;
-            var scriptPath = Path.Combine(appDir, "updater.bat");
+            var appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var pid = targetPid ?? Process.GetCurrentProcess().Id;
             var restartFlag = restartApp ? "1" : "0";
-
-            if (!File.Exists(scriptPath))
-            {
-                // Generate robust updater script if it doesn't exist
-                var scriptContent = @$"@echo off
+            // Run the updater script from Temp so extraction can safely overwrite appDir\updater.bat without self-modification issues.
+            var tempScriptPath = Path.Combine(Path.GetTempPath(), $"CutCraft-updater-{pid}.bat");
+            var scriptContent = @$"@echo off
 setlocal enabledelayedexpansion
 title CutCraft Auto-Updater
 echo ========================================================
 echo               CutCraft Auto-Updater
 echo ========================================================
-set ""APP_DIR=%~dp0""
+set ""APP_DIR=%~4""
+if ""!APP_DIR!""=="""" set ""APP_DIR={appDir}""
 set ""EXE_NAME=CutCraft.exe""
 set ""UPDATE_PACKAGE=%~1""
 set ""TARGET_PID=%~2""
@@ -394,11 +378,10 @@ if ""!TARGET_PID!""=="""" set ""TARGET_PID={pid}""
 if ""!DO_RESTART!""=="""" set ""DO_RESTART={restartFlag}""
 
 echo [1/3] Waiting for CutCraft to close...
-:waitloop
-timeout /t 1 /nobreak >nul
 if not ""!TARGET_PID!""=="""" (
-    tasklist /fi ""PID eq !TARGET_PID!"" 2>nul | find ""!TARGET_PID!"" >nul
-    if !ERRORLEVEL! EQU 0 goto waitloop
+    powershell -NoProfile -Command ""Wait-Process -Id !TARGET_PID! -Timeout 30 -ErrorAction SilentlyContinue""
+) else (
+    timeout /t 2 /nobreak >nul
 )
 
 echo [2/3] Extracting update package: !UPDATE_PACKAGE!...
@@ -408,27 +391,28 @@ if !ERRORLEVEL! NEQ 0 (
     powershell -NoProfile -Command ""Expand-Archive -Path '!UPDATE_PACKAGE!' -DestinationPath '!APP_DIR!' -Force""
 )
 
-if exist ""!UPDATE_PACKAGE!"" del ""!UPDATE_PACKAGE!"" >nul 2>&1
+if !ERRORLEVEL! EQU 0 (
+    if exist ""!UPDATE_PACKAGE!"" del ""!UPDATE_PACKAGE!"" >nul 2>&1
+)
 
 echo [3/3] Relaunching CutCraft...
 if ""!DO_RESTART!""==""1"" (
-    if exist ""!APP_DIR!!EXE_NAME!"" (
-        start """" ""!APP_DIR!!EXE_NAME!""
+    if exist ""!APP_DIR!\!EXE_NAME!"" (
+        start """" ""!APP_DIR!\!EXE_NAME!""
     )
 )
 echo CutCraft update complete!
 exit /b 0
 ";
-                File.WriteAllText(scriptPath, scriptContent);
-            }
+            File.WriteAllText(tempScriptPath, scriptContent);
 
             var startInfo = new ProcessStartInfo
             {
-                FileName = scriptPath,
-                Arguments = $"\"{updateZipPath}\" {pid} {restartFlag}",
+                FileName = tempScriptPath,
+                Arguments = $"\"{updateZipPath}\" {pid} {restartFlag} \"{appDir}\"",
                 UseShellExecute = true,
                 CreateNoWindow = false,
-                WorkingDirectory = appDir
+                WorkingDirectory = Path.GetTempPath()
             };
 
             Process.Start(startInfo);

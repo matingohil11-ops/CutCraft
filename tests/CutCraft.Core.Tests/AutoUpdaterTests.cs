@@ -7,10 +7,10 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointThree()
+    public void UpdateManager_CurrentVersion_IsOnePointOnePointFive()
     {
-        Assert.Equal("1.1.3", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 3), UpdateManager.CurrentVersion);
+        Assert.Equal("1.1.5", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 1, 5), UpdateManager.CurrentVersion);
     }
 
     [Theory]
@@ -32,17 +32,17 @@ public class AutoUpdaterTests
     }
 
     [Fact]
-    public async Task CheckForUpdatesAsync_WithLocalManifest_DetectsVersionOnePointOnePointThree()
+    public async Task CheckForUpdatesAsync_WithLocalManifest_DetectsCurrentVersion()
     {
         var tempFile = Path.GetTempFileName();
         try
         {
             var manifest = new UpdateInfo
             {
-                Version = "1.1.3",
-                Name = "CutCraft v1.1.3",
-                ReleaseNotes = "Release v1.1.3",
-                DownloadUrl = "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.3/CutCraft-v1.1.3-win-x64.zip"
+                Version = UpdateManager.CurrentVersionString,
+                Name = $"CutCraft v{UpdateManager.CurrentVersionString}",
+                ReleaseNotes = $"Release v{UpdateManager.CurrentVersionString}",
+                DownloadUrl = $"https://github.com/matingohil11-ops/CutCraft/releases/download/v{UpdateManager.CurrentVersionString}/CutCraft-v{UpdateManager.CurrentVersionString}-win-x64.zip"
             };
 
             await File.WriteAllTextAsync(tempFile, JsonSerializer.Serialize(manifest));
@@ -52,8 +52,8 @@ public class AutoUpdaterTests
 
             Assert.NotNull(checkResult);
             Assert.True(checkResult.IsSuccess);
-            Assert.False(checkResult.HasUpdate); // 1.1.3 is current version
-            Assert.Equal("1.1.3", checkResult.CurrentVersion);
+            Assert.False(checkResult.HasUpdate);
+            Assert.Equal(UpdateManager.CurrentVersionString, checkResult.CurrentVersion);
             Assert.Contains("up to date", checkResult.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("latest version", checkResult.Message, StringComparison.OrdinalIgnoreCase);
         }
@@ -101,21 +101,47 @@ public class AutoUpdaterTests
     }
 
     [Fact]
-    public async Task CheckForUpdatesAsync_WithProjectManifest_DetectsVersionOnePointOnePointThree()
+    public async Task CheckForUpdatesAsync_WithProjectManifest_MatchesCurrentVersion()
     {
-        var manifestPath = @"C:\Users\admin\.gemini\antigravity\scratch\CutCraft\update-manifest.json";
-        if (File.Exists(manifestPath))
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? manifestPath = null;
+        while (dir != null)
         {
-            var updater = new UpdateManager();
-            var checkResult = await updater.CheckForUpdatesAsync(manifestPath);
-
-            Assert.NotNull(checkResult);
-            Assert.True(checkResult.IsSuccess);
-            Assert.False(checkResult.HasUpdate);
-            Assert.Equal("1.1.3", checkResult.LatestVersion);
-            Assert.Equal("1.1.3", checkResult.CurrentVersion);
-            Assert.Contains("up to date", checkResult.Message, StringComparison.OrdinalIgnoreCase);
+            var candidate = Path.Combine(dir.FullName, "update-manifest.json");
+            if (File.Exists(candidate))
+            {
+                manifestPath = candidate;
+                break;
+            }
+            dir = dir.Parent;
         }
+
+        Assert.NotNull(manifestPath);
+        var updater = new UpdateManager();
+        var checkResult = await updater.CheckForUpdatesAsync(manifestPath);
+
+        Assert.NotNull(checkResult);
+        Assert.True(checkResult.IsSuccess);
+        Assert.False(checkResult.HasUpdate);
+        Assert.Equal(UpdateManager.CurrentVersionString, checkResult.LatestVersion);
+        Assert.Equal(UpdateManager.CurrentVersionString, checkResult.CurrentVersion);
+        Assert.Contains("up to date", checkResult.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_WhenOfflineWithDefaultFallback_StillReportsNetworkError()
+    {
+        var updater = new UpdateManager
+        {
+            RemoteManifestUrl = "https://127.0.0.1:59999/nonexistent-update-manifest.json"
+        };
+
+        var checkResult = await updater.CheckForUpdatesAsync();
+
+        Assert.NotNull(checkResult);
+        Assert.False(checkResult.IsSuccess);
+        Assert.True(checkResult.IsNetworkError);
+        Assert.False(checkResult.HasUpdate);
     }
 
     [Fact]
@@ -194,7 +220,7 @@ public class AutoUpdaterTests
         var updater = new UpdateManager();
         var update = new UpdateInfo
         {
-            Version = "1.1.3", // Same as current version
+            Version = UpdateManager.CurrentVersionString, // Same as current version
             DownloadUrl = "https://example.com/CutCraft.zip"
         };
 

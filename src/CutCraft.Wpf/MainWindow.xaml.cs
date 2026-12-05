@@ -27,11 +27,23 @@ public partial class MainWindow : Window
     private WindowState _previousWindowState = WindowState.Normal;
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
     private ResizeMode _previousResizeMode = ResizeMode.CanResize;
+    private readonly HashSet<string> _proxyAttemptedPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public MainWindow()
     {
         InitializeComponent();
         Loaded += MainWindow_Loaded;
+        Closed += MainWindow_Closed;
+    }
+
+    private void MainWindow_Closed(object? sender, EventArgs e)
+    {
+        if (DataContext is MainViewModel vm && vm.IsPlaying)
+        {
+            vm.PausePlayback();
+        }
+        try { VideoPreviewElement.Stop(); VideoPreviewElement.Source = null; } catch { }
+        try { AudioPreviewElement.Stop(); AudioPreviewElement.Source = null; } catch { }
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -61,7 +73,7 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
+                    ApplyActiveVideoAudioAndSpeed();
                     VideoPreviewElement.Position = targetPos;
                     if (Vm.IsPlaying)
                     {
@@ -93,22 +105,26 @@ public partial class MainWindow : Window
             CutCraft.Core.Diagnostics.CrashLogger.LogWarning(
                 $"[VideoPreviewElement.MediaFailed] HRESULT=0x{hResult:X8} | {msg} | Source={_currentMediaSource}");
 
-            // If format is unsupported natively by MediaElement, attempt transparent ultrafast proxy generation
-            try
+            // If format is unsupported natively by MediaElement, attempt transparent ultrafast proxy generation once per source
+            if (!string.IsNullOrEmpty(_currentMediaSource) && _proxyAttemptedPaths.Add(_currentMediaSource))
             {
-                Vm.Notifier.Announce("Media format requires proxy rendering. Generating preview proxy...");
-                var proxyPath = await Vm.GenerateProxyForActiveClipAsync();
-                if (!string.IsNullOrEmpty(proxyPath) && File.Exists(proxyPath))
+                try
                 {
-                    if (!string.Equals(_currentMediaSource, proxyPath, StringComparison.OrdinalIgnoreCase))
+                    Vm.Notifier.Announce("Media format requires proxy rendering. Generating preview proxy...");
+                    var proxyPath = await Vm.GenerateProxyForActiveClipAsync();
+                    if (!string.IsNullOrEmpty(proxyPath) && File.Exists(proxyPath))
                     {
-                        _currentMediaSource = proxyPath;
-                        VideoPreviewElement.Source = new Uri(proxyPath, UriKind.Absolute);
+                        _proxyAttemptedPaths.Add(proxyPath);
+                        if (!string.Equals(_currentMediaSource, proxyPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _currentMediaSource = proxyPath;
+                            VideoPreviewElement.Source = new Uri(proxyPath, UriKind.Absolute);
+                        }
+                        return;
                     }
-                    return;
                 }
+                catch { }
             }
-            catch { }
 
             Vm.Notifier.Announce($"Media preview notice: {msg}");
             Vm.PreviewOverlayMessage = $"Playback notice: {msg}";
@@ -180,6 +196,7 @@ public partial class MainWindow : Window
                 if (_currentMediaSource != sourcePath)
                 {
                     _currentMediaSource = sourcePath;
+                    _isMediaElementPlaying = false;
                     VideoPreviewElement.Stop();
                     VideoPreviewElement.Source = null;
 
@@ -209,22 +226,7 @@ public partial class MainWindow : Window
         ImagePreviewElement.Visibility = Visibility.Collapsed;
         VideoPreviewElement.Visibility = Visibility.Visible;
 
-        // Apply clip volume, mute state, and playback speed ratio to preview player
-        var activeClip = Vm.CurrentProject.Tracks
-            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
-            .SelectMany(t => t.Clips)
-            .FirstOrDefault(c => Vm.PlayheadPosition >= c.TimelineStart && Vm.PlayheadPosition < c.TimelineEnd);
-
-        if (activeClip != null)
-        {
-            VideoPreviewElement.IsMuted = activeClip.IsMuted;
-            VideoPreviewElement.Volume = activeClip.IsMuted ? 0.0 : Math.Clamp(activeClip.Volume * Vm.CurrentProject.MasterVolume, 0.0, 1.0);
-        }
-        try
-        {
-            VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
-        }
-        catch { }
+        ApplyActiveVideoAudioAndSpeed();
 
         if (_currentMediaSource != sourcePath)
         {
@@ -290,6 +292,31 @@ public partial class MainWindow : Window
                     VideoPreviewElement.Position = position;
                 }
             }
+        }
+        catch { }
+    }
+
+    private void ApplyActiveVideoAudioAndSpeed()
+    {
+        var activeTrackAndClip = Vm.CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
+            .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
+            .FirstOrDefault(x => Vm.PlayheadPosition >= x.Clip.TimelineStart && Vm.PlayheadPosition < x.Clip.TimelineEnd);
+
+        if (activeTrackAndClip.Clip != null)
+        {
+            var activeClip = activeTrackAndClip.Clip;
+            var trackVol = activeTrackAndClip.Track.Volume;
+            var fadeMultiplier = MainViewModel.ComputeAudioFadeMultiplier(activeClip, Vm.PlayheadPosition);
+            VideoPreviewElement.IsMuted = activeClip.IsMuted;
+            VideoPreviewElement.Volume = activeClip.IsMuted
+                ? 0.0
+                : Math.Clamp(activeClip.Volume * trackVol * Vm.CurrentProject.MasterVolume * fadeMultiplier, 0.0, 1.0);
+        }
+
+        try
+        {
+            VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
         }
         catch { }
     }

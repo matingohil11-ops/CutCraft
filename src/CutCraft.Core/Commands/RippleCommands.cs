@@ -93,12 +93,12 @@ public class RippleTrimClipCommand : ICommand
         if (edge == TrimEdge.Start)
         {
             var rawDeltaSec = (clip.OutPoint - newPoint).TotalSeconds / Math.Max(0.1, clip.Speed);
-            newDuration = TimeSpan.FromSeconds(Math.Max(0.1, rawDeltaSec));
+            newDuration = rawDeltaSec > 0 ? TimeSpan.FromSeconds(rawDeltaSec) : TimeSpan.FromMilliseconds(100);
         }
         else
         {
             var rawDeltaSec = (newPoint - clip.InPoint).TotalSeconds / Math.Max(0.1, clip.Speed);
-            newDuration = TimeSpan.FromSeconds(Math.Max(0.1, rawDeltaSec));
+            newDuration = rawDeltaSec > 0 ? TimeSpan.FromSeconds(rawDeltaSec) : TimeSpan.FromMilliseconds(100);
         }
 
         _durationDelta = newDuration - oldDuration;

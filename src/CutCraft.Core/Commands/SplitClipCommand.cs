@@ -37,11 +37,13 @@ public class SplitClipCommand : ICommand
 
         _leftClip = _originalClip.Clone();
         _leftClip.OutPoint = sourceSplitPoint;
+        _leftClip.TransitionOut = null;
         _leftClip.Name = $"{_originalClip.Name} (Part 1)";
 
         _rightClip = _originalClip.Clone();
         _rightClip.InPoint = sourceSplitPoint;
         _rightClip.TimelineStart = _splitTimelineTime;
+        _rightClip.TransitionIn = null;
         _rightClip.Name = $"{_originalClip.Name} (Part 2)";
 
         _track.Clips.RemoveAt(_originalIndex);

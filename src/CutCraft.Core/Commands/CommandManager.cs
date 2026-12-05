@@ -42,9 +42,10 @@ public class CommandManager
             _undoStack.Push(command);
             if (_undoStack.Count > _maxHistory)
             {
-                var list = _undoStack.Reverse().Skip(1).Reverse().ToList();
+                // Enumerate oldest-to-newest, drop oldest, and re-push so newest remains on top.
+                var keptOldestFirst = _undoStack.Reverse().Skip(1).ToList();
                 _undoStack.Clear();
-                foreach (var cmd in list) _undoStack.Push(cmd);
+                foreach (var cmd in keptOldestFirst) _undoStack.Push(cmd);
             }
             _redoStack.Clear();
         }

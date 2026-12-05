@@ -1,6 +1,8 @@
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using CutCraft.Core.Diagnostics;
+using CutCraft.Core.Updates;
 
 namespace CutCraft.Wpf;
 
@@ -38,7 +40,7 @@ public partial class App : Application
         int renderingTier = RenderCapability.Tier >> 16;
         CrashLogger.LogInfo($"WPF Rendering Tier: {renderingTier} (0=SW, 1=Partial HW, 2=Full HW)");
         CrashLogger.LogInfo($"OS Version: {osVersion}");
-        CrashLogger.LogInfo($"CutCraft v1.1.4 starting...");
+        CrashLogger.LogInfo($"CutCraft v{UpdateManager.CurrentVersionString} starting...");
 
         // ── Global exception handlers ────────────────────────────────────────────
         DispatcherUnhandledException += (s, args) =>

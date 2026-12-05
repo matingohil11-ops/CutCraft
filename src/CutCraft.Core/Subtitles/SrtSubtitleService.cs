@@ -38,7 +38,7 @@ public static class SrtSubtitleService
         var result = new List<CaptionItem>();
         if (string.IsNullOrWhiteSpace(srtContent)) return result;
 
-        var lines = srtContent.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var lines = srtContent.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int counter = 0;
         int i = 0;
 
@@ -119,7 +119,7 @@ public static class SrtSubtitleService
         var result = new List<CaptionItem>();
         if (string.IsNullOrWhiteSpace(vttContent)) return result;
 
-        var lines = vttContent.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var lines = vttContent.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         int counter = 0;
         int i = 0;
 
@@ -294,6 +294,11 @@ public static class SrtSubtitleService
         var issues = new List<SubtitleValidationIssue>();
         var ordered = captions.OrderBy(c => c.StartTime).ToList();
 
+        foreach (var cap in ordered)
+        {
+            cap.HasOverlapWarning = false;
+        }
+
         for (int i = 0; i < ordered.Count; i++)
         {
             var current = ordered[i];
@@ -374,14 +379,7 @@ public static class SrtSubtitleService
         {
             if (caption.Text.Contains(searchText, comparison))
             {
-                if (matchCase)
-                {
-                    caption.Text = caption.Text.Replace(searchText, replaceText);
-                }
-                else
-                {
-                    caption.Text = Regex.Replace(caption.Text, Regex.Escape(searchText), replaceText, RegexOptions.IgnoreCase);
-                }
+                caption.Text = caption.Text.Replace(searchText, replaceText, comparison);
                 count++;
             }
         }

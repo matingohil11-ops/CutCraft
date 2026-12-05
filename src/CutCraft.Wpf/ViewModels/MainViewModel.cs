@@ -85,9 +85,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (e.PropertyName is nameof(Clip.TimelineDuration) or nameof(Clip.TimelineEnd) or nameof(Clip.TimelineStart) or nameof(Clip.Speed))
         {
-            CurrentProject.NotifyDurationChanged();
-            OnPropertyChanged(nameof(PlayheadSeconds));
-            UpdatePlaybackState(IsPlaying);
+            RefreshProjectTimelineState();
         }
         else if (e.PropertyName is nameof(Clip.Volume) or nameof(Clip.IsMuted) or nameof(Clip.AudioFadeIn) or nameof(Clip.AudioFadeOut))
         {
@@ -797,7 +795,7 @@ public partial class MainViewModel : ObservableObject
         AudioPreviewStateChanged?.Invoke(ActiveAudioPath, ActiveAudioPosition, isPlaying);
     }
 
-    private static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
+    public static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
     {
         double elapsed = (playhead - clip.TimelineStart).TotalSeconds;
         double remaining = (clip.TimelineEnd - playhead).TotalSeconds;
@@ -817,15 +815,30 @@ public partial class MainViewModel : ObservableObject
     {
         var sourcePath = ActiveVideoPath;
         if (string.IsNullOrEmpty(sourcePath)) return null;
-        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a => a.FilePath == sourcePath)
-                    ?? new MediaAsset { FilePath = sourcePath, Name = Path.GetFileName(sourcePath), Type = AssetType.Video };
+
+        var activeClip = CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
+            .SelectMany(t => t.Clips)
+            .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
+
+        var originalPath = activeClip?.AssetPath ?? sourcePath;
+        var asset = CurrentProject.MediaLibrary.FirstOrDefault(a =>
+                        (activeClip != null && a.Id == activeClip.AssetId) ||
+                        string.Equals(a.FilePath, originalPath, StringComparison.OrdinalIgnoreCase))
+                    ?? new MediaAsset
+                    {
+                        Id = activeClip?.AssetId ?? Guid.NewGuid().ToString("N"),
+                        FilePath = originalPath,
+                        Name = Path.GetFileName(originalPath),
+                        Type = activeClip?.Type ?? AssetType.Video
+                    };
 
         Notifier.Announce($"Generating preview proxy for {asset.Name}...");
         PreviewOverlayMessage = $"Generating preview proxy for {asset.Name}...";
         try
         {
             var proxyPath = await _proxyService.GenerateProxyAsync(asset);
-            if (File.Exists(proxyPath) && proxyPath != asset.FilePath)
+            if (File.Exists(proxyPath) && !string.Equals(proxyPath, asset.FilePath, StringComparison.OrdinalIgnoreCase))
             {
                 Notifier.Announce($"Preview proxy ready for {asset.Name}");
                 if (string.Equals(ActiveVideoPath, sourcePath, StringComparison.OrdinalIgnoreCase))
@@ -846,13 +859,13 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void JumpToStart()
     {
-        SeekTo(TimeSpan.Zero);
+        SeekTo(TimeSpan.Zero, allowSnap: false);
     }
 
     [RelayCommand]
     public void JumpToEnd()
     {
-        SeekTo(CurrentProject.Duration);
+        SeekTo(CurrentProject.Duration, allowSnap: false);
     }
 
     private UpdateInfo? _pendingUpdate;
@@ -1646,6 +1659,11 @@ public partial class MainViewModel : ObservableObject
             Notifier.Announce("No clip selected to detach audio.");
             return;
         }
+        if (SelectedClip.Type != AssetType.Video)
+        {
+            Notifier.Announce("Audio can only be detached from video clips.");
+            return;
+        }
 
         var cmd = new DetachAudioCommand(CurrentProject, SelectedClip);
         CommandManager.Execute(cmd);
@@ -1688,7 +1706,7 @@ public partial class MainViewModel : ObservableObject
         if (SelectedCaption == null) return;
 
         var start = TimeSpan.FromSeconds(Math.Max(0, CaptionEditorStartSeconds));
-        var end = TimeSpan.FromSeconds(Math.Max(CaptionEditorStartSeconds + 0.1, CaptionEditorEndSeconds));
+        var end = TimeSpan.FromSeconds(Math.Max(start.TotalSeconds + 0.1, CaptionEditorEndSeconds));
         var newValues = new CaptionItem(
             SelectedCaption.Index,
             start,
@@ -1713,8 +1731,11 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var cmd = new SplitCaptionCommand(CurrentProject, SelectedCaption, PlayheadPosition);
+        var splitPoint = PlayheadPosition;
+        var cmd = new SplitCaptionCommand(CurrentProject, SelectedCaption, splitPoint);
         CommandManager.Execute(cmd);
+        SelectedCaption = CurrentProject.Captions.FirstOrDefault(c => c.EndTime == splitPoint)
+                          ?? CurrentProject.Captions.FirstOrDefault();
         RefreshProjectTimelineState();
         Notifier.Announce("Caption split into two parts.");
     }
@@ -1731,11 +1752,15 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        var first = SelectedCaption;
         var next = list[idx + 1];
-        var cmd = new MergeCaptionsCommand(CurrentProject, SelectedCaption, next);
+        var mergedStart = first.StartTime < next.StartTime ? first.StartTime : next.StartTime;
+        var cmd = new MergeCaptionsCommand(CurrentProject, first, next);
         CommandManager.Execute(cmd);
+        SelectedCaption = CurrentProject.Captions.FirstOrDefault(c => c.StartTime == mergedStart)
+                          ?? CurrentProject.Captions.FirstOrDefault();
         RefreshProjectTimelineState();
-        Notifier.Announce($"Merged caption #{SelectedCaption.Index} with #{next.Index}.");
+        Notifier.Announce($"Merged caption #{first.Index} with #{next.Index}.");
     }
 
     [RelayCommand]
@@ -1886,18 +1911,21 @@ public partial class MainViewModel : ObservableObject
 
         var start = TimeSpan.FromSeconds(Math.Max(0, OverlayEditorStartSeconds));
         var duration = TimeSpan.FromSeconds(Math.Max(0.5, OverlayEditorDurationSeconds));
+        var fontSize = double.IsFinite(OverlayEditorFontSize) ? Math.Clamp(OverlayEditorFontSize, 8.0, 300.0) : 48.0;
+        var animDuration = double.IsFinite(OverlayEditorAnimationDuration) ? Math.Max(0.0, OverlayEditorAnimationDuration) : 0.6;
+        var borderWidth = Math.Max(0, OverlayEditorBorderWidth);
 
         var newValues = new TextOverlay
         {
             Text = OverlayEditorText,
             SubtitleText = string.IsNullOrWhiteSpace(OverlayEditorSubtitle) ? null : OverlayEditorSubtitle,
             FontName = OverlayEditorFont,
-            FontSize = OverlayEditorFontSize,
+            FontSize = fontSize,
             ColorHex = OverlayEditorColor,
             BackgroundColorHex = string.IsNullOrWhiteSpace(OverlayEditorBackground) ? null : OverlayEditorBackground,
             Style = OverlayEditorStyle,
             Animation = OverlayEditorAnimation,
-            AnimationDuration = OverlayEditorAnimationDuration,
+            AnimationDuration = animDuration,
             StartTime = start,
             Duration = duration,
             Alignment = OverlayEditorAlignment,
@@ -1906,7 +1934,7 @@ public partial class MainViewModel : ObservableObject
             IsBold = OverlayEditorIsBold,
             IsItalic = OverlayEditorIsItalic,
             BorderColorHex = string.IsNullOrWhiteSpace(OverlayEditorBorderColor) ? null : OverlayEditorBorderColor,
-            BorderWidth = OverlayEditorBorderWidth
+            BorderWidth = borderWidth
         };
 
         var cmd = new UpdateTextOverlayCommand(SelectedOverlay, newValues);
@@ -2013,16 +2041,18 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void StepForward(int frameCount = 1)
     {
-        var frameDelta = TimeSpan.FromSeconds(frameCount / CurrentProject.FrameRate);
-        SeekTo(PlayheadPosition + frameDelta);
+        var fps = Math.Max(1.0, CurrentProject.FrameRate);
+        var frameDelta = TimeSpan.FromSeconds(frameCount / fps);
+        SeekTo(PlayheadPosition + frameDelta, allowSnap: false);
     }
 
     [RelayCommand]
     public void StepBackward(int frameCount = 1)
     {
-        var frameDelta = TimeSpan.FromSeconds(frameCount / CurrentProject.FrameRate);
+        var fps = Math.Max(1.0, CurrentProject.FrameRate);
+        var frameDelta = TimeSpan.FromSeconds(frameCount / fps);
         var target = PlayheadPosition - frameDelta;
-        SeekTo(target < TimeSpan.Zero ? TimeSpan.Zero : target);
+        SeekTo(target < TimeSpan.Zero ? TimeSpan.Zero : target, allowSnap: false);
     }
 
     [RelayCommand]
@@ -2033,7 +2063,7 @@ public partial class MainViewModel : ObservableObject
         int currentIndex = SelectedClip != null ? SelectedTrack.Clips.IndexOf(SelectedClip) : -1;
         int nextIndex = Math.Min(SelectedTrack.Clips.Count - 1, currentIndex + 1);
         SelectedClip = SelectedTrack.Clips[nextIndex];
-        SeekTo(SelectedClip.TimelineStart);
+        SeekTo(SelectedClip.TimelineStart, allowSnap: false);
         Notifier.AnnounceClipSelected(SelectedClip, nextIndex, SelectedTrack.Clips.Count);
     }
 
@@ -2045,11 +2075,11 @@ public partial class MainViewModel : ObservableObject
         int currentIndex = SelectedClip != null ? SelectedTrack.Clips.IndexOf(SelectedClip) : 1;
         int prevIndex = Math.Max(0, currentIndex - 1);
         SelectedClip = SelectedTrack.Clips[prevIndex];
-        SeekTo(SelectedClip.TimelineStart);
+        SeekTo(SelectedClip.TimelineStart, allowSnap: false);
         Notifier.AnnounceClipSelected(SelectedClip, prevIndex, SelectedTrack.Clips.Count);
     }
 
-    public void SeekTo(TimeSpan targetTime)
+    public void SeekTo(TimeSpan targetTime, bool allowSnap = true)
     {
         var clamped = targetTime < TimeSpan.Zero ? TimeSpan.Zero : targetTime;
         if (CurrentProject.Duration <= TimeSpan.Zero)
@@ -2061,7 +2091,7 @@ public partial class MainViewModel : ObservableObject
             clamped = CurrentProject.Duration;
         }
 
-        if (IsSnappingEnabled && !IsPlaying)
+        if (allowSnap && IsSnappingEnabled && !IsPlaying)
         {
             clamped = _timelineEngine.SnapTime(CurrentProject, clamped);
         }
@@ -2186,7 +2216,7 @@ public partial class MainViewModel : ObservableObject
 
         if (nextMarker != null)
         {
-            SeekTo(nextMarker.Time);
+            SeekTo(nextMarker.Time, allowSnap: false);
             Notifier.Announce($"Jumped to {nextMarker.Label} at {TimelineEngine.FormatTimecode(nextMarker.Time, CurrentProject.FrameRate)}");
         }
         else
@@ -2205,7 +2235,7 @@ public partial class MainViewModel : ObservableObject
 
         if (prevMarker != null)
         {
-            SeekTo(prevMarker.Time);
+            SeekTo(prevMarker.Time, allowSnap: false);
             Notifier.Announce($"Jumped to {prevMarker.Label} at {TimelineEngine.FormatTimecode(prevMarker.Time, CurrentProject.FrameRate)}");
         }
         else

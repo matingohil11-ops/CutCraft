@@ -92,7 +92,9 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
 
             foreach (var stream in streams.EnumerateArray())
             {
-                var codecType = stream.GetProperty("codec_type").GetString();
+                if (!stream.TryGetProperty("codec_type", out var codecTypeProp))
+                    continue;
+                var codecType = codecTypeProp.GetString();
                 if (codecType == "video" && !hasVideo)
                 {
                     hasVideo = true;
@@ -279,11 +281,19 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             uint chunkSize = br.ReadUInt32();
             if (chunkId == "fmt ")
             {
-                br.ReadUInt16();
-                ushort channels = br.ReadUInt16();
-                uint sampleRate = br.ReadUInt32();
-                byteRate = br.ReadUInt32();
-                fs.Seek(chunkSize - 12, SeekOrigin.Current);
+                if (chunkSize >= 12)
+                {
+                    br.ReadUInt16();
+                    ushort channels = br.ReadUInt16();
+                    uint sampleRate = br.ReadUInt32();
+                    byteRate = br.ReadUInt32();
+                    long remaining = (long)chunkSize - 12 + (chunkSize & 1);
+                    if (remaining > 0) fs.Seek(remaining, SeekOrigin.Current);
+                }
+                else
+                {
+                    fs.Seek(chunkSize + (chunkSize & 1), SeekOrigin.Current);
+                }
             }
             else if (chunkId == "data")
             {
@@ -295,7 +305,7 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             }
             else
             {
-                fs.Seek(chunkSize, SeekOrigin.Current);
+                fs.Seek(chunkSize + (chunkSize & 1), SeekOrigin.Current);
             }
         }
     }

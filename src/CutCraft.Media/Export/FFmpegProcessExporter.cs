@@ -55,13 +55,14 @@ public class FFmpegProcessExporter : IMediaExporter
             FileName = _ffmpegPath,
             Arguments = commandArgs.FullCommandLine,
             RedirectStandardError = true,
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = false,
             UseShellExecute = false,
             CreateNoWindow = true
         };
 
         using var process = new Process { StartInfo = psi };
         var errorOutput = new System.Text.StringBuilder();
+        var errorLock = new object();
 
         // Regex to parse FFmpeg progress: time=00:01:23.45
         var timeRegex = new Regex(@"time=(\d+):(\d+):(\d+\.\d+)", RegexOptions.Compiled);
@@ -69,7 +70,10 @@ public class FFmpegProcessExporter : IMediaExporter
         process.ErrorDataReceived += (sender, e) =>
         {
             if (e.Data == null) return;
-            errorOutput.AppendLine(e.Data);
+            lock (errorLock)
+            {
+                errorOutput.AppendLine(e.Data);
+            }
 
             var match = timeRegex.Match(e.Data);
             if (match.Success && double.TryParse(match.Groups[1].Value, out var hours) &&
@@ -88,6 +92,7 @@ public class FFmpegProcessExporter : IMediaExporter
             process.BeginErrorReadLine();
 
             await process.WaitForExitAsync(ct);
+            process.WaitForExit(); // Flush async stderr reads
 
             if (process.ExitCode == 0 && File.Exists(settings.OutputPath))
             {
@@ -98,8 +103,10 @@ public class FFmpegProcessExporter : IMediaExporter
             }
             else
             {
+                string errText;
+                lock (errorLock) { errText = errorOutput.ToString(); }
                 result.Success = false;
-                result.ErrorMessage = $"FFmpeg exited with code {process.ExitCode}: {errorOutput}";
+                result.ErrorMessage = $"FFmpeg exited with code {process.ExitCode}: {errText}";
             }
         }
         catch (OperationCanceledException)

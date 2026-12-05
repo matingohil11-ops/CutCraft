@@ -25,11 +25,12 @@ public class WaveformGenerator
             {
                 using var reader = new MediaFoundationReader(audioOrVideoFilePath);
                 var sampleProvider = reader.ToSampleProvider();
-                int channels = sampleProvider.WaveFormat.Channels;
-                long totalSamples = reader.Length / (reader.WaveFormat.BitsPerSample / 8);
+                int channels = Math.Max(1, sampleProvider.WaveFormat.Channels);
+                int bytesPerSample = Math.Max(1, reader.WaveFormat.BitsPerSample / 8);
+                long totalFrames = reader.Length / (bytesPerSample * channels);
 
-                int samplesPerPoint = Math.Max(1, (int)(totalSamples / Math.Max(1, targetPointCount)));
-                float[] buffer = new float[samplesPerPoint * channels];
+                int framesPerPoint = Math.Max(1, (int)(totalFrames / Math.Max(1, targetPointCount)));
+                float[] buffer = new float[Math.Min(framesPerPoint * channels, 1024 * 1024)];
 
                 int samplesRead;
                 while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
