@@ -11,6 +11,8 @@ jobs:
   build:
     name: Build & Test (.NET 10 on Windows)
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
     - name: Checkout repository
@@ -34,14 +36,32 @@ jobs:
       run: |
         dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
 
-    - name: Compress Release Package
+    - name: Check if GitHub Release Already Exists
+      id: check_release
       if: startsWith(github.ref, 'refs/tags/v')
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        $outFile = Join-Path $env:RUNNER_TEMP "release-check.json"
+        $status = curl.exe -s -o $outFile -w "%{http_code}" -H "Authorization: Bearer $env:GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/tags/$env:GITHUB_REF_NAME"
+        if ($status -eq "200") {
+          Write-Host "Release $env:GITHUB_REF_NAME already exists; skipping release creation so existing assets are preserved."
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "exists=true"
+        } elseif ($status -eq "404") {
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "exists=false"
+        } else {
+          Write-Error "Unexpected GitHub API status $status while checking release $env:GITHUB_REF_NAME."
+          exit 1
+        }
+
+    - name: Compress Release Package
+      if: startsWith(github.ref, 'refs/tags/v') && steps.check_release.outputs.exists != 'true'
       run: |
         Compress-Archive -Path publish/win-x64/* -DestinationPath CutCraft-Windows-x64.zip
         Copy-Item CutCraft-Windows-x64.zip "CutCraft-$($env:GITHUB_REF_NAME)-win-x64.zip"
 
     - name: Create GitHub Release
-      if: startsWith(github.ref, 'refs/tags/v')
+      if: startsWith(github.ref, 'refs/tags/v') && steps.check_release.outputs.exists != 'true'
       uses: softprops/action-gh-release@v2
       with:
         files: |
