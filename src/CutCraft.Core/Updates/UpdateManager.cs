@@ -8,8 +8,8 @@ namespace CutCraft.Core.Updates;
 
 public class UpdateManager
 {
-    public const string CurrentVersionString = "1.1.5";
-    public static readonly Version CurrentVersion = new(1, 1, 5);
+    public const string CurrentVersionString = "1.1.6";
+    public static readonly Version CurrentVersion = new(1, 1, 6);
 
     public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft/main/update-manifest.json";
     public string LocalFallbackManifestPath { get; set; } = "update-manifest.json";
