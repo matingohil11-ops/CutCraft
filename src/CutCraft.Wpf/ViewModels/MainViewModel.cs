@@ -869,6 +869,32 @@ public partial class MainViewModel : ObservableObject
     }
 
     private UpdateInfo? _pendingUpdate;
+    private bool _isCheckingForUpdates;
+
+    private void ShowPendingUpdateNotification(UpdateInfo update, string message, bool announcePrompt = true)
+    {
+        _pendingUpdate = update;
+        InstalledVersionDisplay = UpdateManager.CurrentVersionString;
+        LatestVersionDisplay = update.Version;
+        UpdateNotificationTitle = $"CutCraft Update Available: Version {update.Version}";
+        UpdateNotificationMessage = string.IsNullOrWhiteSpace(update.ReleaseNotes)
+            ? message
+            : $"{message}\n\n{update.ReleaseNotes}";
+
+        UpdateActionButtonsVisibility = Visibility.Visible;
+        UpToDateOrErrorDismissVisibility = Visibility.Collapsed;
+        DownloadProgressVisibility = Visibility.Collapsed;
+        IsUpdateNotificationVisible = true;
+        UpdateNotificationVisibility = Visibility.Visible;
+
+        UpdateButtonText = $"⬆ Install {update.Version}";
+        UpdateButtonAccessibleText = $"Update available: version {update.Version}. Click to review options.";
+
+        if (announcePrompt)
+        {
+            Notifier.Announce($"Update notification: CutCraft version {update.Version} is available. Currently installed is {UpdateManager.CurrentVersionString}. Press Alt+D to Download and Install, Alt+R to Remind Me Later, or Alt+S to Skip This Version.");
+        }
+    }
 
     [RelayCommand]
     public void SetAutoCheckUpdates(string mode)
@@ -897,6 +923,12 @@ public partial class MainViewModel : ObservableObject
         try
         {
             var result = await _updateManager.CheckForUpdatesAsync();
+            if (result.IsSuccess)
+            {
+                Settings.LastUpdateCheckTime = DateTime.UtcNow;
+                Settings.Save();
+            }
+
             if (result.HasUpdate && result.Update != null)
             {
                 // Verify user hasn't chosen to skip this version
@@ -906,24 +938,7 @@ public partial class MainViewModel : ObservableObject
                     return;
                 }
 
-                _pendingUpdate = result.Update;
-                InstalledVersionDisplay = result.CurrentVersion;
-                LatestVersionDisplay = result.LatestVersion;
-                UpdateNotificationTitle = $"CutCraft Update Available: Version {result.LatestVersion}";
-                UpdateNotificationMessage = string.IsNullOrWhiteSpace(result.Update.ReleaseNotes)
-                    ? result.Message
-                    : $"{result.Message}\n\n{result.Update.ReleaseNotes}";
-
-                UpdateActionButtonsVisibility = Visibility.Visible;
-                UpToDateOrErrorDismissVisibility = Visibility.Collapsed;
-                DownloadProgressVisibility = Visibility.Collapsed;
-                IsUpdateNotificationVisible = true;
-                UpdateNotificationVisibility = Visibility.Visible;
-
-                UpdateButtonText = $"⬆ Install {result.LatestVersion}";
-                UpdateButtonAccessibleText = $"Update available: version {result.LatestVersion}. Click to review options.";
-
-                Notifier.Announce($"Update notification: CutCraft version {result.LatestVersion} is available. Currently installed is {result.CurrentVersion}. Press Alt+D to Download and Install, Alt+R to Remind Me Later, or Alt+S to Skip This Version.");
+                ShowPendingUpdateNotification(result.Update, result.Message);
             }
         }
         catch
@@ -933,11 +948,40 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Handles clicks on the status bar update button:
+    /// re-opens a dismissed update prompt, installs if already prompting, or checks for updates.
+    /// </summary>
+    [RelayCommand]
+    public async Task UpdateStatusButtonAsync()
+    {
+        if (IsDownloadingUpdate || _isCheckingForUpdates)
+            return;
+
+        if (_pendingUpdate != null)
+        {
+            if (!IsUpdateNotificationVisible || UpdateActionButtonsVisibility != Visibility.Visible)
+            {
+                ShowPendingUpdateNotification(_pendingUpdate, $"Update available: CutCraft {_pendingUpdate.Version} ({_pendingUpdate.Name})");
+                return;
+            }
+
+            await DownloadAndInstallUpdateAsync();
+            return;
+        }
+
+        await ManualCheckForUpdatesAsync();
+    }
+
+    /// <summary>
     /// Manual check for updates (invoked from Settings menu, Help menu, status bar, or About).
     /// </summary>
     [RelayCommand]
     public async Task ManualCheckForUpdatesAsync()
     {
+        if (IsDownloadingUpdate || _isCheckingForUpdates)
+            return;
+
+        _isCheckingForUpdates = true;
         try
         {
             UpdateButtonText = "🔄 Checking...";
@@ -965,22 +1009,12 @@ public partial class MainViewModel : ObservableObject
                 return;
             }
 
+            Settings.LastUpdateCheckTime = DateTime.UtcNow;
+            Settings.Save();
+
             if (result.HasUpdate && result.Update != null)
             {
-                _pendingUpdate = result.Update;
-                UpdateNotificationTitle = $"CutCraft Update Available: Version {result.LatestVersion}";
-                UpdateNotificationMessage = string.IsNullOrWhiteSpace(result.Update.ReleaseNotes)
-                    ? result.Message
-                    : $"{result.Message}\n\n{result.Update.ReleaseNotes}";
-
-                UpdateActionButtonsVisibility = Visibility.Visible;
-                UpToDateOrErrorDismissVisibility = Visibility.Collapsed;
-                DownloadProgressVisibility = Visibility.Collapsed;
-                IsUpdateNotificationVisible = true;
-                UpdateNotificationVisibility = Visibility.Visible;
-
-                UpdateButtonText = $"⬆ Install {result.LatestVersion}";
-                UpdateButtonAccessibleText = $"Update available: version {result.LatestVersion}. Click to review options.";
+                ShowPendingUpdateNotification(result.Update, result.Message, announcePrompt: false);
                 Notifier.Announce($"Update available: CutCraft {result.LatestVersion}! Currently installed is {result.CurrentVersion}. Options: Download and Install, Remind Me Later, Skip This Version.");
             }
             else
@@ -1001,6 +1035,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _pendingUpdate = null;
             UpdateButtonText = "🔄 Check Updates";
             UpdateButtonAccessibleText = "Update check failed. Click to try again.";
             UpdateNotificationTitle = "Update Check Error";
@@ -1011,6 +1046,10 @@ public partial class MainViewModel : ObservableObject
             IsUpdateNotificationVisible = true;
             UpdateNotificationVisibility = Visibility.Visible;
             Notifier.Announce($"Update check error: {ex.Message}");
+        }
+        finally
+        {
+            _isCheckingForUpdates = false;
         }
     }
 
@@ -1023,7 +1062,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public async Task DownloadAndInstallUpdateAsync()
     {
-        if (_pendingUpdate == null)
+        if (_pendingUpdate == null || IsDownloadingUpdate || _isCheckingForUpdates)
             return;
 
         try
@@ -1032,6 +1071,8 @@ public partial class MainViewModel : ObservableObject
             DownloadProgressVisibility = Visibility.Visible;
             UpdateActionButtonsVisibility = Visibility.Collapsed;
             UpToDateOrErrorDismissVisibility = Visibility.Collapsed;
+            IsUpdateNotificationVisible = true;
+            UpdateNotificationVisibility = Visibility.Visible;
             DownloadProgressPercent = 0.0;
             DownloadProgressText = "Preparing download...";
             UpdateButtonText = "⏳ Updating...";
@@ -1079,10 +1120,13 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _pendingUpdate = null;
             IsDownloadingUpdate = false;
             DownloadProgressVisibility = Visibility.Collapsed;
             UpdateActionButtonsVisibility = Visibility.Collapsed;
             UpToDateOrErrorDismissVisibility = Visibility.Visible;
+            IsUpdateNotificationVisible = true;
+            UpdateNotificationVisibility = Visibility.Visible;
             UpdateNotificationTitle = "Update Installation Failed";
             UpdateNotificationMessage = $"Error: {ex.Message}";
             UpdateButtonText = "🔄 Check Updates";
@@ -1096,6 +1140,10 @@ public partial class MainViewModel : ObservableObject
     {
         IsUpdateNotificationVisible = false;
         UpdateNotificationVisibility = Visibility.Collapsed;
+        if (_pendingUpdate != null)
+        {
+            UpdateButtonAccessibleText = $"Update available: version {_pendingUpdate.Version}. Click to review options.";
+        }
         Notifier.Announce("Update reminder postponed. CutCraft will remind you on next startup.");
     }
 
@@ -1124,6 +1172,9 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void CloseUpdateNotification()
     {
+        if (IsDownloadingUpdate)
+            return;
+
         IsUpdateNotificationVisible = false;
         UpdateNotificationVisibility = Visibility.Collapsed;
     }

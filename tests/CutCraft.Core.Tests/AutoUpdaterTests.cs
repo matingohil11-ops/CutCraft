@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using CutCraft.Core.Updates;
 using Xunit;
@@ -370,6 +373,52 @@ public class AutoUpdaterTests
             {
                 Directory.Delete(tempDir, true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_DistinguishesHttpAndJsonErrorsFromNetworkErrors()
+    {
+        using var notFoundClient = new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var updater404 = new UpdateManager(notFoundClient)
+        {
+            RemoteManifestUrl = "https://example.com/update-manifest.json"
+        };
+
+        var notFoundResult = await updater404.CheckForUpdatesAsync();
+        Assert.False(notFoundResult.IsSuccess);
+        Assert.False(notFoundResult.IsNetworkError);
+        Assert.Contains("404", notFoundResult.Message, StringComparison.OrdinalIgnoreCase);
+
+        using var badJsonClient = new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{ not valid json", Encoding.UTF8, "application/json")
+            }));
+        var updaterBadJson = new UpdateManager(badJsonClient)
+        {
+            RemoteManifestUrl = "https://example.com/update-manifest.json"
+        };
+
+        var badJsonResult = await updaterBadJson.CheckForUpdatesAsync();
+        Assert.False(badJsonResult.IsSuccess);
+        Assert.False(badJsonResult.IsNetworkError);
+        Assert.Contains("parse", badJsonResult.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        {
+            _responder = responder;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(_responder(request));
         }
     }
 

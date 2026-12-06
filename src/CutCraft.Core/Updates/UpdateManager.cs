@@ -41,22 +41,53 @@ public class UpdateManager
 
         if (isRemote)
         {
+            string? json = null;
             try
             {
                 var cacheBustUrl = target.Contains('?')
                     ? $"{target}&_t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
                     : $"{target}?_t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
 
-                var json = await _httpClient.GetStringAsync(cacheBustUrl);
-                updateInfo = JsonSerializer.Deserialize<UpdateInfo>(json, new JsonSerializerOptions
+                json = await _httpClient.GetStringAsync(cacheBustUrl);
+            }
+            catch (HttpRequestException ex)
+            {
+                if (ex.StatusCode.HasValue)
                 {
-                    PropertyNameCaseInsensitive = true
-                });
+                    isNetworkError = false;
+                    failureReason = $"Update server returned HTTP {(int)ex.StatusCode.Value} ({ex.StatusCode.Value}).";
+                }
+                else
+                {
+                    isNetworkError = true;
+                    failureReason = $"Network connection error: {ex.Message}";
+                }
             }
             catch (Exception ex)
             {
                 isNetworkError = true;
                 failureReason = $"Network connection error: {ex.Message}";
+            }
+
+            if (json != null)
+            {
+                try
+                {
+                    updateInfo = JsonSerializer.Deserialize<UpdateInfo>(json, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+                    if (updateInfo == null || string.IsNullOrWhiteSpace(updateInfo.Version))
+                    {
+                        updateInfo = null;
+                        failureReason = "Update manifest is empty or missing a valid version.";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    isNetworkError = false;
+                    failureReason = $"Failed to parse manifest: {ex.Message}";
+                }
             }
         }
         else
@@ -72,6 +103,11 @@ public class UpdateManager
                     {
                         PropertyNameCaseInsensitive = true
                     });
+                    if (updateInfo == null || string.IsNullOrWhiteSpace(updateInfo.Version))
+                    {
+                        updateInfo = null;
+                        failureReason = "Update manifest is empty or missing a valid version.";
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -385,15 +421,28 @@ if not ""!TARGET_PID!""=="""" (
 )
 
 echo [2/3] Extracting update package: !UPDATE_PACKAGE!...
-tar -xf ""!UPDATE_PACKAGE!"" -C ""!APP_DIR!""
+set ""STAGE_DIR=%TEMP%\CutCraft-stage-!TARGET_PID!""
+if exist ""!STAGE_DIR!"" rmdir /s /q ""!STAGE_DIR!"" >nul 2>&1
+mkdir ""!STAGE_DIR!"" >nul 2>&1
+
+tar -xf ""!UPDATE_PACKAGE!"" -C ""!STAGE_DIR!""
 if !ERRORLEVEL! NEQ 0 (
     echo [INFO] Falling back to PowerShell extraction...
-    powershell -NoProfile -Command ""Expand-Archive -Path '!UPDATE_PACKAGE!' -DestinationPath '!APP_DIR!' -Force""
+    powershell -NoProfile -Command ""Expand-Archive -Path '!UPDATE_PACKAGE!' -DestinationPath '!STAGE_DIR!' -Force""
 )
 
 if !ERRORLEVEL! EQU 0 (
-    if exist ""!UPDATE_PACKAGE!"" del ""!UPDATE_PACKAGE!"" >nul 2>&1
+    powershell -NoProfile -Command ""$src='!STAGE_DIR!'; $dirs=Get-ChildItem -LiteralPath $src -Directory; $files=Get-ChildItem -LiteralPath $src -File; if ($files.Count -eq 0 -and $dirs.Count -eq 1) {{ $src=$dirs[0].FullName }}; Copy-Item -Path (Join-Path $src '*') -Destination '!APP_DIR!' -Recurse -Force""
+    if !ERRORLEVEL! EQU 0 (
+        if exist ""!UPDATE_PACKAGE!"" del ""!UPDATE_PACKAGE!"" >nul 2>&1
+    ) else (
+        echo [ERROR] Failed to copy extracted files into !APP_DIR!.
+    )
+) else (
+    echo [ERROR] Extraction failed.
 )
+
+if exist ""!STAGE_DIR!"" rmdir /s /q ""!STAGE_DIR!"" >nul 2>&1
 
 echo [3/3] Relaunching CutCraft...
 if ""!DO_RESTART!""==""1"" (

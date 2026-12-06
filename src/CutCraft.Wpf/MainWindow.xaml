@@ -831,11 +831,11 @@
         <Border Grid.Row="4" Background="#0E0E0E" BorderBrush="{StaticResource BorderDark}" BorderThickness="0,1,0,0" Padding="12,5">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Content="{Binding UpdateButtonText}" Command="{Binding ManualCheckForUpdatesCommand}"
+                    <Button Content="{Binding UpdateButtonText}" Command="{Binding UpdateStatusButtonCommand}"
                             AutomationProperties.Name="{Binding UpdateButtonAccessibleText}"
                             Margin="8,0,0,0" Padding="8,2" FontSize="11"
                             Background="#252526" Foreground="#00BCF9" BorderBrush="#3F3F46"
-                            Cursor="Hand" ToolTip="Click to check for CutCraft updates" />
+                            Cursor="Hand" ToolTip="{Binding UpdateButtonAccessibleText}" />
                     <TextBlock Text="{Binding CurrentProject.Duration, StringFormat='Total Duration: {0:hh\\:mm\\:ss}'}"
                                Foreground="#AAAAAA" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
