@@ -84,4 +84,15 @@ public class TimelineAccessibilityNotifier
         var timecode = Timeline.TimelineEngine.FormatTimecode(position, fps);
         Announce($"Placed '{clipName}' at {timecode} on {trackName}.");
     }
+
+    public void AnnounceVolumeChanged(string targetName, double volume)
+    {
+        int percent = (int)Math.Round(Math.Max(0.0, volume) * 100.0);
+        Announce($"{targetName} volume {percent} percent.");
+    }
+
+    public void AnnounceMuteChanged(string targetName, bool isMuted)
+    {
+        Announce(isMuted ? $"{targetName} muted." : $"{targetName} unmuted.");
+    }
 }

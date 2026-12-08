@@ -92,6 +92,19 @@ public partial class MainViewModel : ObservableObject
         else if (e.PropertyName is nameof(Clip.Volume) or nameof(Clip.IsMuted) or nameof(Clip.AudioFadeIn) or nameof(Clip.AudioFadeOut))
         {
             UpdatePlaybackState(IsPlaying);
+            if (sender is Clip clip)
+            {
+                if (e.PropertyName == nameof(Clip.Volume))
+                {
+                    CrashLogger.LogInfo($"[Audio] Clip '{clip.Name}' volume changed to {clip.Volume:P0}");
+                    Notifier.AnnounceVolumeChanged(clip.Name, clip.Volume);
+                }
+                else if (e.PropertyName == nameof(Clip.IsMuted))
+                {
+                    CrashLogger.LogInfo($"[Audio] Clip '{clip.Name}' IsMuted changed to {clip.IsMuted}");
+                    Notifier.AnnounceMuteChanged(clip.Name, clip.IsMuted);
+                }
+            }
         }
         else if (e.PropertyName is nameof(Clip.TransitionIn))
         {
@@ -145,6 +158,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private double _activeAudioSpeed = 1.0;
+
+    [ObservableProperty]
+    private bool _isMasterMuted;
 
     [ObservableProperty]
     private string _previewOverlayMessage = "CutCraft Video Preview Screen";
@@ -623,10 +639,10 @@ public partial class MainViewModel : ObservableObject
             var relAudioSec = (PlayheadPosition - audioClip.TimelineStart).TotalSeconds * audioClip.Speed;
             ActiveAudioPosition = audioClip.InPoint + TimeSpan.FromSeconds(relAudioSec);
             ActiveAudioSpeed = Math.Clamp(audioClip.Speed * PlaybackSpeed, 0.1, 8.0);
-            ActiveAudioIsMuted = audioClip.IsMuted || (audioTrack?.IsMuted ?? false);
-            double fadeMultiplier = ComputeAudioFadeMultiplier(audioClip, PlayheadPosition);
-            double trackVol = audioTrack?.Volume ?? 1.0;
-            ActiveAudioVolume = ActiveAudioIsMuted ? 0.0 : Math.Clamp(audioClip.Volume * trackVol * CurrentProject.MasterVolume * fadeMultiplier, 0.0, 1.0);
+            var (effectiveVol, effectiveMuted) = TimelineEngine.ComputePreviewAudio(
+                audioClip, audioTrack, CurrentProject.MasterVolume, IsMasterMuted, PlayheadPosition);
+            ActiveAudioIsMuted = effectiveMuted;
+            ActiveAudioVolume = effectiveVol;
         }
         else
         {
@@ -806,18 +822,53 @@ public partial class MainViewModel : ObservableObject
 
     public static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
     {
-        double elapsed = (playhead - clip.TimelineStart).TotalSeconds;
-        double remaining = (clip.TimelineEnd - playhead).TotalSeconds;
-        double mult = 1.0;
-        if (clip.AudioFadeIn > 0.01 && elapsed < clip.AudioFadeIn)
+        return TimelineEngine.ComputeAudioFadeMultiplier(clip, playhead);
+    }
+
+    [RelayCommand]
+    public void ToggleMuteSelectedClip()
+    {
+        if (SelectedClip == null)
         {
-            mult = Math.Min(mult, Math.Clamp(elapsed / clip.AudioFadeIn, 0.0, 1.0));
+            Notifier.Announce("No clip selected to mute.");
+            return;
         }
-        if (clip.AudioFadeOut > 0.01 && remaining < clip.AudioFadeOut)
+
+        SelectedClip.IsMuted = !SelectedClip.IsMuted;
+    }
+
+    [RelayCommand]
+    public void ToggleMasterMute()
+    {
+        IsMasterMuted = !IsMasterMuted;
+        UpdatePlaybackState(IsPlaying);
+        CrashLogger.LogInfo($"[Audio] Master audio IsMuted={IsMasterMuted}");
+        Notifier.AnnounceMuteChanged("Master audio", IsMasterMuted);
+    }
+
+    [RelayCommand]
+    public void IncreaseMasterVolume()
+    {
+        AdjustMasterVolume(0.10);
+    }
+
+    [RelayCommand]
+    public void DecreaseMasterVolume()
+    {
+        AdjustMasterVolume(-0.10);
+    }
+
+    private void AdjustMasterVolume(double delta)
+    {
+        var updated = Math.Clamp(Math.Round((CurrentProject.MasterVolume + delta) * 100.0) / 100.0, 0.0, 1.0);
+        CurrentProject.MasterVolume = updated;
+        if (delta > 0 && IsMasterMuted)
         {
-            mult = Math.Min(mult, Math.Clamp(remaining / clip.AudioFadeOut, 0.0, 1.0));
+            IsMasterMuted = false;
         }
-        return mult;
+        UpdatePlaybackState(IsPlaying);
+        CrashLogger.LogInfo($"[Audio] Master volume changed to {updated:P0} (IsMasterMuted={IsMasterMuted})");
+        Notifier.AnnounceVolumeChanged("Master", updated);
     }
 
     public async Task<string?> GenerateProxyForActiveClipAsync()

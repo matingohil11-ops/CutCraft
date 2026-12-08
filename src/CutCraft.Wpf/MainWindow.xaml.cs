@@ -8,6 +8,7 @@ using System.Windows.Media;
 using CutCraft.Core.Accessibility;
 using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
+using CutCraft.Core.Timeline;
 using CutCraft.Wpf.ViewModels;
 using CutCraft.Wpf.Views;
 using Microsoft.Win32;
@@ -88,7 +89,10 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    ApplyActiveVideoAudioAndSpeed();
+                    ApplyActiveVideoAudioAndSpeed(forceApply: true);
+                    CrashLogger.LogInfo(
+                        $"[Preview] MediaOpened: HasAudio={VideoPreviewElement.HasAudio}, HasVideo={VideoPreviewElement.HasVideo}, " +
+                        $"Volume={VideoPreviewElement.Volume:F2}, IsMuted={VideoPreviewElement.IsMuted}, SpeedRatio={VideoPreviewElement.SpeedRatio:F2}, Source={_currentMediaSource}");
                     VideoPreviewElement.Position = targetPos;
                     if (Vm.IsPlaying)
                     {
@@ -152,9 +156,12 @@ public partial class MainWindow : Window
             var targetPos = _pendingAudioSeekPosition ?? Vm.ActiveAudioPosition;
             try
             {
-                AudioPreviewElement.IsMuted = Vm.ActiveAudioIsMuted;
-                AudioPreviewElement.Volume = Vm.ActiveAudioVolume;
-                AudioPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveAudioSpeed, 0.1, 8.0);
+                SyncMediaElementAudioAndSpeed(
+                    AudioPreviewElement,
+                    Vm.ActiveAudioVolume,
+                    Vm.ActiveAudioIsMuted,
+                    Vm.ActiveAudioSpeed,
+                    forceApply: true);
                 AudioPreviewElement.Position = targetPos;
                 if (Vm.IsPlaying)
                 {
@@ -253,8 +260,6 @@ public partial class MainWindow : Window
         ImagePreviewElement.Visibility = Visibility.Collapsed;
         VideoPreviewElement.Visibility = Visibility.Visible;
 
-        ApplyActiveVideoAudioAndSpeed();
-
         if (_currentMediaSource != sourcePath)
         {
             _currentMediaSource = sourcePath;
@@ -280,13 +285,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        ApplyActiveVideoAudioAndSpeed();
+
         try
         {
             if (isPlaying)
             {
                 if (!_isMediaElementPlaying)
                 {
-                    VideoPreviewElement.Position = position;
+                    if ((VideoPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(50))
+                    {
+                        VideoPreviewElement.Position = position;
+                    }
                     VideoPreviewElement.Play();
                     _isMediaElementPlaying = true;
                     _lastSeekTime = DateTime.UtcNow;
@@ -323,27 +333,57 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void ApplyActiveVideoAudioAndSpeed()
+    private void ApplyActiveVideoAudioAndSpeed(bool forceApply = false)
     {
+        if (!_mediaOpened) return;
+
         var activeTrackAndClip = Vm.CurrentProject.Tracks
             .Where(t => t.Type == TrackType.Video && !t.IsMuted)
             .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
             .FirstOrDefault(x => Vm.PlayheadPosition >= x.Clip.TimelineStart && Vm.PlayheadPosition < x.Clip.TimelineEnd);
 
-        if (activeTrackAndClip.Clip != null)
+        var (targetVolume, targetMuted) = TimelineEngine.ComputePreviewAudio(
+            activeTrackAndClip.Clip,
+            activeTrackAndClip.Track,
+            Vm.CurrentProject.MasterVolume,
+            Vm.IsMasterMuted,
+            Vm.PlayheadPosition);
+
+        SyncMediaElementAudioAndSpeed(
+            VideoPreviewElement,
+            targetVolume,
+            targetMuted,
+            Vm.ActiveVideoSpeed,
+            forceApply);
+    }
+
+    private static void SyncMediaElementAudioAndSpeed(
+        MediaElement element,
+        double targetVolume,
+        bool targetMuted,
+        double targetSpeed,
+        bool forceApply)
+    {
+        var clampedVolume = Math.Clamp(targetVolume, 0.0, 1.0);
+        var clampedSpeed = Math.Clamp(targetSpeed, 0.1, 8.0);
+
+        if (forceApply || element.IsMuted != targetMuted)
         {
-            var activeClip = activeTrackAndClip.Clip;
-            var trackVol = activeTrackAndClip.Track.Volume;
-            var fadeMultiplier = MainViewModel.ComputeAudioFadeMultiplier(activeClip, Vm.PlayheadPosition);
-            VideoPreviewElement.IsMuted = activeClip.IsMuted;
-            VideoPreviewElement.Volume = activeClip.IsMuted
-                ? 0.0
-                : Math.Clamp(activeClip.Volume * trackVol * Vm.CurrentProject.MasterVolume * fadeMultiplier, 0.0, 1.0);
+            element.IsMuted = targetMuted;
+        }
+
+        if (forceApply || Math.Abs(element.Volume - clampedVolume) > 0.001)
+        {
+            element.Volume = clampedVolume;
         }
 
         try
         {
-            VideoPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveVideoSpeed, 0.1, 8.0);
+            // Only write SpeedRatio when opened/forced or actually changed; repeated SpeedRatio writes at 50Hz reset WMP's audio clock.
+            if (forceApply || Math.Abs(element.SpeedRatio - clampedSpeed) > 0.001)
+            {
+                element.SpeedRatio = clampedSpeed;
+            }
         }
         catch { }
     }
@@ -367,14 +407,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        try
-        {
-            AudioPreviewElement.IsMuted = Vm.ActiveAudioIsMuted;
-            AudioPreviewElement.Volume = Vm.ActiveAudioVolume;
-            AudioPreviewElement.SpeedRatio = Math.Clamp(Vm.ActiveAudioSpeed, 0.1, 8.0);
-        }
-        catch { }
-
         if (_currentAudioSource != sourcePath)
         {
             _currentAudioSource = sourcePath;
@@ -397,6 +429,13 @@ public partial class MainWindow : Window
             _pendingAudioSeekPosition = position;
             return;
         }
+
+        SyncMediaElementAudioAndSpeed(
+            AudioPreviewElement,
+            Vm.ActiveAudioVolume,
+            Vm.ActiveAudioIsMuted,
+            Vm.ActiveAudioSpeed,
+            forceApply: false);
 
         try
         {

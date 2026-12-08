@@ -94,6 +94,14 @@
                             <MenuItem Header="_Move Selected Clip to Current Position" Command="{Binding MoveSelectedClipToPlayheadCommand}" />
                             <Separator />
                             <MenuItem Header="_Detach Audio to Track" Command="{Binding DetachAudioCommand}" />
+                            <MenuItem Header="Mute / Unmute _Selected Clip" Command="{Binding ToggleMuteSelectedClipCommand}"
+                                      AutomationProperties.Name="Mute or Unmute Selected Clip" />
+                            <MenuItem Header="Mute / Unmute Master _Audio" Command="{Binding ToggleMasterMuteCommand}"
+                                      AutomationProperties.Name="Mute or Unmute Master Audio" />
+                            <MenuItem Header="Volume _Up (+10%)" Command="{Binding IncreaseMasterVolumeCommand}"
+                                      AutomationProperties.Name="Increase Master Volume by 10 percent" />
+                            <MenuItem Header="Volume _Down (-10%)" Command="{Binding DecreaseMasterVolumeCommand}"
+                                      AutomationProperties.Name="Decrease Master Volume by 10 percent" />
                         </MenuItem>
                         <MenuItem Header="_Captions">
                             <MenuItem Header="_Add Caption at Playhead" Command="{Binding AddCaptionCommand}" />
