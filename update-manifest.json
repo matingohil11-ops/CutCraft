@@ -5,6 +5,6 @@
   "releaseNotes": "CutCraft v1.1.8:\n- Bundled FFmpeg and FFprobe with GPLv3 notices and startup availability check\n- Working screen reader announcements (NVDA, JAWS, Narrator) via UIA notifications\n- Added File > Import Media (Ctrl+I) and Ctrl+O media import routing\n- Fixed preview playback and audio output\n- Fixed auto-updater download timeouts with atomic temp downloads\n- Added auto-updater backup and automatic restore on failure\n- Added Help > Open log folder and TESTING.md tester guide",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.8/CutCraft-v1.1.8-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 0,
-  "sha256Checksum": ""
+  "fileSizeBytes": 239640135,
+  "sha256Checksum": "0CE333E81E78760A4D3A67D8D599D3E7EFF5E32B1CD02287C8E2742AE1D943B4"
 }
