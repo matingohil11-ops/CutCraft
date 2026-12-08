@@ -973,9 +973,10 @@ public partial class MainViewModel : ObservableObject
                 ShowPendingUpdateNotification(result.Update, result.Message);
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Do not interrupt user on startup if check fails
+            CrashLogger.LogWarning($"Startup update check failed: {ex.Message}");
         }
     }
 
@@ -1026,6 +1027,7 @@ public partial class MainViewModel : ObservableObject
 
             if (!result.IsSuccess)
             {
+                CrashLogger.LogWarning($"Update check failed: {result.ErrorMessage ?? result.Message}");
                 _pendingUpdate = null;
                 UpdateNotificationTitle = "Update Check Failed";
                 UpdateNotificationMessage = result.Message;
@@ -1067,6 +1069,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError("Unexpected error checking for updates", ex);
             _pendingUpdate = null;
             UpdateButtonText = "🔄 Check Updates";
             UpdateButtonAccessibleText = "Update check failed. Click to try again.";
@@ -1152,6 +1155,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError("Update download or installation failed", ex);
             _pendingUpdate = null;
             IsDownloadingUpdate = false;
             DownloadProgressVisibility = Visibility.Collapsed;

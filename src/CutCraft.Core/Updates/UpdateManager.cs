@@ -13,12 +13,16 @@ public class UpdateManager
 
     public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft/main/update-manifest.json";
     public string LocalFallbackManifestPath { get; set; } = "update-manifest.json";
+    public TimeSpan ManifestCheckTimeout { get; set; } = TimeSpan.FromSeconds(15);
+    public TimeSpan DownloadHeadersTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    public TimeSpan DownloadStallTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
     private readonly HttpClient _httpClient;
+    public TimeSpan HttpClientTimeout => _httpClient.Timeout;
 
     public UpdateManager(HttpClient? httpClient = null)
     {
-        _httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        _httpClient = httpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
         {
             _httpClient.DefaultRequestHeaders.Add("User-Agent", $"CutCraft-AutoUpdater/{CurrentVersionString}");
@@ -29,7 +33,7 @@ public class UpdateManager
     /// Checks for available updates using remote or local manifest.
     /// Properly reports network connection errors when offline.
     /// </summary>
-    public async Task<UpdateCheckResult> CheckForUpdatesAsync(string? manifestUrlOrPath = null)
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync(string? manifestUrlOrPath = null, CancellationToken cancellationToken = default)
     {
         var target = manifestUrlOrPath ?? RemoteManifestUrl;
         UpdateInfo? updateInfo = null;
@@ -42,13 +46,20 @@ public class UpdateManager
         if (isRemote)
         {
             string? json = null;
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(ManifestCheckTimeout);
             try
             {
                 var cacheBustUrl = target.Contains('?')
                     ? $"{target}&_t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}"
                     : $"{target}?_t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
 
-                json = await _httpClient.GetStringAsync(cacheBustUrl);
+                json = await _httpClient.GetStringAsync(cacheBustUrl, timeoutCts.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+            {
+                isNetworkError = true;
+                failureReason = $"Network connection error: Update check timed out after {ManifestCheckTimeout.TotalSeconds:F0} seconds.";
             }
             catch (HttpRequestException ex)
             {
@@ -303,69 +314,114 @@ public class UpdateManager
 
         // 4. Download file atomically via .tmp file
         var tempFile = targetFile + ".tmp";
-        if (File.Exists(tempFile))
+        TryDeleteFile(tempFile);
+
+        try
         {
-            try { File.Delete(tempFile); } catch { }
-        }
-
-        if (isLocalFile)
-        {
-            File.Copy(update.DownloadUrl, tempFile, true);
-            progress?.Report(1.0);
-        }
-        else
-        {
-            using var response = await _httpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? (update.FileSizeBytes > 0 ? update.FileSizeBytes : -1L);
-            await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var fileStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-
-            var buffer = new byte[8192];
-            long totalRead = 0;
-            int bytesRead;
-
-            while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, cancellationToken)) > 0)
+            if (isLocalFile)
             {
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
-                totalRead += bytesRead;
-                if (totalBytes > 0 && progress != null)
+                File.Copy(update.DownloadUrl, tempFile, true);
+                progress?.Report(1.0);
+            }
+            else
+            {
+                using var headersCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                headersCts.CancelAfter(DownloadHeadersTimeout);
+
+                HttpResponseMessage response;
+                try
                 {
-                    progress.Report((double)totalRead / totalBytes);
+                    response = await _httpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, headersCts.Token);
+                }
+                catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && headersCts.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"Timed out waiting for update server response after {DownloadHeadersTimeout.TotalSeconds:F0} seconds.", ex);
+                }
+
+                using (response)
+                {
+                    response.EnsureSuccessStatusCode();
+
+                    var totalBytes = response.Content.Headers.ContentLength ?? (update.FileSizeBytes > 0 ? update.FileSizeBytes : -1L);
+                    await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                    await using var fileStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+
+                    var buffer = new byte[8192];
+                    long totalRead = 0;
+
+                    while (true)
+                    {
+                        using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        stallCts.CancelAfter(DownloadStallTimeout);
+
+                        int bytesRead;
+                        try
+                        {
+                            bytesRead = await contentStream.ReadAsync(buffer.AsMemory(0, buffer.Length), stallCts.Token);
+                        }
+                        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && stallCts.IsCancellationRequested)
+                        {
+                            throw new TimeoutException($"Update download stalled for more than {DownloadStallTimeout.TotalSeconds:F0} seconds.", ex);
+                        }
+
+                        if (bytesRead <= 0)
+                            break;
+
+                        await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
+                        totalRead += bytesRead;
+                        if (totalBytes > 0 && progress != null)
+                        {
+                            progress.Report((double)totalRead / totalBytes);
+                        }
+                    }
                 }
             }
-        }
 
-        // 5. Verify integrity (File size and SHA-256 Checksum)
-        if (update.FileSizeBytes > 0)
-        {
-            var actualSize = new FileInfo(tempFile).Length;
-            if (actualSize != update.FileSizeBytes)
+            // 5. Verify integrity (File size and SHA-256 Checksum)
+            if (update.FileSizeBytes > 0)
             {
-                try { File.Delete(tempFile); } catch { }
-                throw new InvalidOperationException($"Download integrity error: expected {update.FileSizeBytes} bytes, received {actualSize} bytes. Installation aborted.");
+                var actualSize = new FileInfo(tempFile).Length;
+                if (actualSize != update.FileSizeBytes)
+                {
+                    throw new InvalidOperationException($"Download integrity error: expected {update.FileSizeBytes} bytes, received {actualSize} bytes. Installation aborted.");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(update.Sha256Checksum))
+            {
+                var actualChecksum = ComputeSha256(tempFile);
+                if (!string.Equals(actualChecksum, update.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException($"Security error: Downloaded update SHA-256 checksum mismatch. Expected: {update.Sha256Checksum}, Actual: {actualChecksum}. Installation aborted.");
+                }
+            }
+
+            if (File.Exists(targetFile))
+            {
+                File.Delete(targetFile);
+            }
+            File.Move(tempFile, targetFile);
+
+            progress?.Report(1.0);
+            return targetFile;
+        }
+        catch
+        {
+            TryDeleteFile(tempFile);
+            throw;
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
             }
         }
-
-        if (!string.IsNullOrWhiteSpace(update.Sha256Checksum))
-        {
-            var actualChecksum = ComputeSha256(tempFile);
-            if (!string.Equals(actualChecksum, update.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
-            {
-                try { File.Delete(tempFile); } catch { }
-                throw new InvalidOperationException($"Security error: Downloaded update SHA-256 checksum mismatch. Expected: {update.Sha256Checksum}, Actual: {actualChecksum}. Installation aborted.");
-            }
-        }
-
-        if (File.Exists(targetFile))
-        {
-            File.Delete(targetFile);
-        }
-        File.Move(tempFile, targetFile);
-
-        progress?.Report(1.0);
-        return targetFile;
+        catch { }
     }
 
     /// <summary>

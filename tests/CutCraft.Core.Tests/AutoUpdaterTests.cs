@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CutCraft.Core.Updates;
@@ -558,6 +559,282 @@ public class AutoUpdaterTests
 
         var output = stdoutTask.GetAwaiter().GetResult() + Environment.NewLine + stderrTask.GetAwaiter().GetResult();
         return (process.ExitCode, output);
+    }
+
+    [Fact]
+    public void UpdateManager_DefaultTimeouts_SeparateManifestFromDownloadAndUseInfiniteHttpClient()
+    {
+        var updater = new UpdateManager();
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, updater.HttpClientTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(15), updater.ManifestCheckTimeout);
+        Assert.True(updater.DownloadHeadersTimeout >= TimeSpan.FromSeconds(60));
+        Assert.True(updater.DownloadStallTimeout >= TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_WhenManifestExceedsManifestCheckTimeout_ReportsNetworkError()
+    {
+        using var slowClient = new HttpClient(new AsyncStubHttpMessageHandler(async (_, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+        }));
+
+        var updater = new UpdateManager(slowClient)
+        {
+            RemoteManifestUrl = "https://example.com/update-manifest.json",
+            ManifestCheckTimeout = TimeSpan.FromMilliseconds(50)
+        };
+
+        var result = await updater.CheckForUpdatesAsync();
+
+        Assert.False(result.IsSuccess);
+        Assert.True(result.IsNetworkError);
+        Assert.False(result.HasUpdate);
+        Assert.Contains("timed out", result.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_SucceedsWhenTotalDurationExceedsManifestTimeout()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_slow_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var payload = new byte[4096];
+            for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i % 251);
+            var expectedSha = Convert.ToHexString(SHA256.HashData(payload));
+
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new ChunkedTestStream(payload, chunkSize: 1024, delayPerChunk: TimeSpan.FromMilliseconds(60));
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = payload.Length;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                ManifestCheckTimeout = TimeSpan.FromMilliseconds(40),
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromSeconds(2)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = payload.Length,
+                Sha256Checksum = expectedSha
+            };
+
+            var downloadedPath = await updater.DownloadUpdateAsync(update, destinationDir);
+
+            Assert.True(File.Exists(downloadedPath));
+            Assert.Equal(expectedSha, UpdateManager.ComputeSha256(downloadedPath));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_WhenStreamStalls_ThrowsTimeoutAndCleansUpTempFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_stall_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var firstChunk = new byte[1024];
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new StallingAfterFirstChunkStream(firstChunk);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = 4096;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromMilliseconds(80)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = 4096
+            };
+
+            var ex = await Assert.ThrowsAsync<TimeoutException>(async () =>
+            {
+                await updater.DownloadUpdateAsync(update, destinationDir);
+            });
+
+            Assert.Contains("stalled", ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.zip"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_WhenStreamFailsMidTransfer_CleansUpTempFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_ioerr_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var firstChunk = new byte[1024];
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new FailingAfterFirstChunkStream(firstChunk);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = 4096;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromSeconds(5)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = 4096
+            };
+
+            await Assert.ThrowsAsync<IOException>(async () =>
+            {
+                await updater.DownloadUpdateAsync(update, destinationDir);
+            });
+
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.zip"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    private sealed class AsyncStubHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return responder(request, cancellationToken);
+        }
+    }
+
+    private abstract class ReadOnlyTestStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class ChunkedTestStream(byte[] data, int chunkSize, TimeSpan delayPerChunk) : ReadOnlyTestStream
+    {
+        private int _offset;
+        public override long Length => data.Length;
+        public override long Position { get => _offset; set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset >= data.Length)
+                return 0;
+
+            await Task.Delay(delayPerChunk, cancellationToken);
+            int toCopy = Math.Min(Math.Min(chunkSize, buffer.Length), data.Length - _offset);
+            data.AsMemory(_offset, toCopy).CopyTo(buffer);
+            _offset += toCopy;
+            return toCopy;
+        }
+    }
+
+    private sealed class StallingAfterFirstChunkStream(byte[] firstChunk) : ReadOnlyTestStream
+    {
+        private bool _sentFirst;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sentFirst)
+            {
+                _sentFirst = true;
+                int toCopy = Math.Min(firstChunk.Length, buffer.Length);
+                firstChunk.AsMemory(0, toCopy).CopyTo(buffer);
+                return toCopy;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            return 0;
+        }
+    }
+
+    private sealed class FailingAfterFirstChunkStream(byte[] firstChunk) : ReadOnlyTestStream
+    {
+        private bool _sentFirst;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sentFirst)
+            {
+                _sentFirst = true;
+                int toCopy = Math.Min(firstChunk.Length, buffer.Length);
+                firstChunk.AsMemory(0, toCopy).CopyTo(buffer);
+                return ValueTask.FromResult(toCopy);
+            }
+
+            throw new IOException("Simulated connection reset during update download.");
+        }
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
