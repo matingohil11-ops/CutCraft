@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -405,6 +407,157 @@ public class AutoUpdaterTests
         Assert.False(badJsonResult.IsSuccess);
         Assert.False(badJsonResult.IsNetworkError);
         Assert.Contains("parse", badJsonResult.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenCopyFails_ShowsErrorNeverUpdateCompleteAndRestoresBackup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_fail_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var subDir = Path.Combine(appDir, "sub");
+        var backupDir = Path.Combine(root, "backup");
+        var stageNewDir = Path.Combine(root, "newpkg");
+        var zipPath = Path.Combine(root, "update.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(Path.Combine(stageNewDir, "sub"));
+
+        try
+        {
+            var oldExe = Path.Combine(appDir, "CutCraft.exe");
+            var oldSub = Path.Combine(subDir, "lib.dll");
+            var lockedFile = Path.Combine(appDir, "zz_locked.dat");
+            File.WriteAllText(oldExe, "old-v1.1.6");
+            File.WriteAllText(oldSub, "old-lib");
+            File.WriteAllText(lockedFile, "old-locked");
+
+            File.WriteAllText(Path.Combine(stageNewDir, "CutCraft.exe"), "new-v1.2.0");
+            File.WriteAllText(Path.Combine(stageNewDir, "sub", "lib.dll"), "new-lib");
+            File.WriteAllText(Path.Combine(stageNewDir, "zz_locked.dat"), "new-locked");
+            ZipFile.CreateFromDirectory(stageNewDir, zipPath);
+
+            var script = UpdateManager.BuildUpdaterScript(zipPath, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            // Open with FileShare.Read (simulates a locked executable/DLL: readable for backup, fails on overwrite)
+            using var lockStream = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("[ERROR]", output);
+            Assert.DoesNotContain("update complete", output, StringComparison.OrdinalIgnoreCase);
+
+            // Verify old files were restored into appDir
+            Assert.Equal("old-v1.1.6", File.ReadAllText(oldExe));
+            Assert.Equal("old-lib", File.ReadAllText(oldSub));
+
+            // Verify backup of old version is kept intact
+            Assert.True(Directory.Exists(backupDir));
+            Assert.Equal("old-v1.1.6", File.ReadAllText(Path.Combine(backupDir, "CutCraft.exe")));
+            Assert.Equal("old-lib", File.ReadAllText(Path.Combine(backupDir, "sub", "lib.dll")));
+            Assert.Equal("old-locked", File.ReadAllText(Path.Combine(backupDir, "zz_locked.dat")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenUpdateSucceeds_AppliesNewFilesAndKeepsBackup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_ok_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var backupDir = Path.Combine(root, "backup");
+        var stageNewDir = Path.Combine(root, "newpkg");
+        var zipPath = Path.Combine(root, "update.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(stageNewDir);
+
+        try
+        {
+            var appExe = Path.Combine(appDir, "CutCraft.exe");
+            File.WriteAllText(appExe, "old-v1.1.6");
+            File.WriteAllText(Path.Combine(stageNewDir, "CutCraft.exe"), "new-v1.2.0");
+            ZipFile.CreateFromDirectory(stageNewDir, zipPath);
+
+            var script = UpdateManager.BuildUpdaterScript(zipPath, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("CutCraft update complete!", output);
+            Assert.Equal("new-v1.2.0", File.ReadAllText(appExe));
+            Assert.True(Directory.Exists(backupDir));
+            Assert.Equal("old-v1.1.6", File.ReadAllText(Path.Combine(backupDir, "CutCraft.exe")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenPackageMissing_ReportsErrorAndNeverUpdateComplete()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_missing_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var backupDir = Path.Combine(root, "backup");
+        var missingZip = Path.Combine(root, "missing.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(appDir);
+
+        try
+        {
+            var script = UpdateManager.BuildUpdaterScript(missingZip, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("[ERROR]", output);
+            Assert.DoesNotContain("update complete", output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    private static (int ExitCode, string Output) RunUpdaterScript(string scriptPath)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            Arguments = $"/c \"\"{scriptPath}\"\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(scriptPath) ?? Path.GetTempPath()
+        };
+        psi.Environment["CUTCRAFT_UPDATER_NOPAUSE"] = "1";
+
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start cmd.exe");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(30000))
+        {
+            try { process.Kill(true); } catch { }
+            throw new TimeoutException("Updater script timed out.");
+        }
+
+        var output = stdoutTask.GetAwaiter().GetResult() + Environment.NewLine + stderrTask.GetAwaiter().GetResult();
+        return (process.ExitCode, output);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
