@@ -1,0 +1,40 @@
+<Window x:Class="CutCraft.Wpf.Views.HelpWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="CutCraft Help" Height="520" Width="640"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BackgroundDark}"
+        AutomationProperties.Name="CutCraft Help Window">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <TextBlock Grid.Row="0" Text="CutCraft Help" FontSize="18" FontWeight="Bold"
+                   Foreground="{StaticResource TextLight}" Margin="0,0,0,4" />
+        <TextBlock Grid.Row="0" Text="Press Escape to close Help. Focus returns to where you were."
+                   Foreground="#AAAAAA" FontSize="12" Margin="0,26,0,12" TextWrapping="Wrap" />
+
+        <!-- Help content: a read-only, focusable text surface so NVDA/JAWS users
+             can read everything with the arrow keys. -->
+        <TextBox x:Name="HelpTextBox" Grid.Row="1"
+                 IsReadOnly="True" AcceptsReturn="True"
+                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                 Background="#2D2D30" Foreground="{StaticResource TextLight}"
+                 BorderBrush="{StaticResource BorderDark}" Padding="8"
+                 AutomationProperties.Name="Help content. Use the arrow keys to read all shortcuts and steps." />
+
+        <Button x:Name="CloseButton" Grid.Row="2" Content="Close (Escape)" IsCancel="True"
+                HorizontalAlignment="Right" Margin="0,12,0,0" Padding="16,6"
+                Background="#333337" Foreground="{StaticResource TextLight}"
+                BorderBrush="{StaticResource BorderDark}"
+                AutomationProperties.Name="Close Help window" />
+    </Grid>
+</Window>

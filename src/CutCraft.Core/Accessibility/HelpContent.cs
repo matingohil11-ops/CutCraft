@@ -1,0 +1,111 @@
+namespace CutCraft.Core.Accessibility;
+
+/// <summary>
+/// One keyboard shortcut entry shown in the Help window.
+/// </summary>
+public sealed record HelpShortcut(string Keys, string Action);
+
+/// <summary>
+/// One how-to section shown in the Help window.
+/// </summary>
+public sealed record HelpSection(string Heading, string Body);
+
+/// <summary>
+/// Static help content for the CutCraft Help window, opened with F1.
+/// Lives in Core so the content is testable without WPF and stays in sync
+/// with the shortcuts wired in MainWindow.
+/// </summary>
+public static class HelpContent
+{
+    public const string WindowTitle = "CutCraft Help";
+
+    /// <summary>The key that opens the Help window from anywhere in the app.</summary>
+    public const string OpenGesture = "F1";
+
+    /// <summary>How-to sections: import, split and export basics.</summary>
+    public static IReadOnlyList<HelpSection> Sections { get; } = new[]
+    {
+        new HelpSection(
+            "Getting Started: Import Media",
+            "1. Activate the \"Import Media Files\" button in the Media Library panel.\n" +
+            "2. Choose one or more video, audio, or image files in the file dialog.\n" +
+            "3. The files appear in the Media Library list.\n" +
+            "4. Select an asset, then use the Audio menu item \"Place Selected Media at Current Position\" " +
+            "to add it to the timeline at the playhead."),
+        new HelpSection(
+            "Split a Clip",
+            "1. Move the playhead with the Left and Right arrow keys (or J and L).\n" +
+            "2. Select the clip with Alt+Left and Alt+Right.\n" +
+            "3. Press S to split the clip at the playhead."),
+        new HelpSection(
+            "Export Your Video",
+            "1. Press Ctrl+E, or open the File menu and choose \"Export MP4\".\n" +
+            "2. Pick a resolution and format preset.\n" +
+            "3. Activate \"Browse\" to choose the output file.\n" +
+            "4. Activate \"Start Export\" and wait for the progress bar to finish."),
+        new HelpSection(
+            "Accessibility",
+            "CutCraft is designed for screen readers such as NVDA and JAWS and for keyboard-only use. " +
+            "Every action announces what happened, and the status bar at the bottom of the window " +
+            "carries the latest announcement. Press Escape to close any open window or overlay, " +
+            "including this Help window. Focus returns to where you were before the window opened."),
+    };
+
+    /// <summary>All keyboard shortcuts, matching MainWindow input bindings and key handling.</summary>
+    public static IReadOnlyList<HelpShortcut> Shortcuts { get; } = new[]
+    {
+        new HelpShortcut("F1", "Open this Help window"),
+        new HelpShortcut("F11", "Toggle full screen mode"),
+        new HelpShortcut("Escape", "Close window or overlay / exit full screen"),
+        new HelpShortcut("Space or K", "Play or pause the preview"),
+        new HelpShortcut("J", "Step one frame backward"),
+        new HelpShortcut("L", "Step one frame forward"),
+        new HelpShortcut("Left / Right", "Step one frame backward or forward"),
+        new HelpShortcut("Home", "Jump to the start of the timeline"),
+        new HelpShortcut("End", "Jump to the end of the timeline"),
+        new HelpShortcut("S", "Split clip at the playhead"),
+        new HelpShortcut("I", "Set clip In point at the playhead"),
+        new HelpShortcut("O", "Set clip Out point at the playhead"),
+        new HelpShortcut("Delete", "Remove the selected clip"),
+        new HelpShortcut("Shift+Delete", "Ripple delete the selected clip and close the gap"),
+        new HelpShortcut("Alt+G", "Close the gap at the playhead"),
+        new HelpShortcut("Alt+R", "Toggle ripple edit mode"),
+        new HelpShortcut("N", "Toggle magnetic snapping"),
+        new HelpShortcut("M", "Add a marker at the playhead"),
+        new HelpShortcut("Alt+M", "Jump to the next marker"),
+        new HelpShortcut("Alt+Left", "Select the previous clip"),
+        new HelpShortcut("Alt+Right", "Select the next clip"),
+        new HelpShortcut("Ctrl+R", "Rotate the selected clip 90 degrees"),
+        new HelpShortcut("Ctrl+Z", "Undo"),
+        new HelpShortcut("Ctrl+Y", "Redo"),
+        new HelpShortcut("Ctrl+N", "New project"),
+        new HelpShortcut("Ctrl+O", "Open project"),
+        new HelpShortcut("Ctrl+S", "Save project"),
+        new HelpShortcut("Ctrl+E", "Export video, audio, or GIF"),
+        new HelpShortcut("Ctrl+M", "Add music at the current position"),
+    };
+
+    /// <summary>
+    /// Renders the full help text for a plain, screen-reader-friendly surface
+    /// such as a read-only text box.
+    /// </summary>
+    public static string BuildPlainText()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine(WindowTitle);
+        sb.AppendLine("Press Escape to close Help. Focus returns to where you were.");
+        sb.AppendLine();
+        foreach (var section in Sections)
+        {
+            sb.AppendLine(section.Heading);
+            sb.AppendLine(section.Body);
+            sb.AppendLine();
+        }
+        sb.AppendLine("Keyboard Shortcuts");
+        foreach (var shortcut in Shortcuts)
+        {
+            sb.AppendLine($"{shortcut.Keys}: {shortcut.Action}");
+        }
+        return sb.ToString();
+    }
+}

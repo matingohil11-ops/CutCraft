@@ -143,6 +143,7 @@ CutCraft/
 
 | Shortcut | Action | Screen Reader Announcement |
 |---|---|---|
+| `F1` | Open Help (shortcuts & how-to) | "Help opened. Press Escape to close Help." |
 | `F11` | Toggle Full Screen Mode | "Full screen mode enabled/disabled" |
 | `Escape` | Exit Full Screen / Dismiss Overlay | "Full screen mode disabled" |
 | `Space` | Play / Pause Preview | Announces playback state |
