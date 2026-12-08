@@ -1,9 +1,11 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using CutCraft.Core.Accessibility;
 using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
 using CutCraft.Wpf.ViewModels;
@@ -32,6 +34,8 @@ public partial class MainWindow : Window
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
     private ResizeMode _previousResizeMode = ResizeMode.CanResize;
     private readonly HashSet<string> _proxyAttemptedPaths = new(StringComparer.OrdinalIgnoreCase);
+    private DateTime _lastDialogClosedUtc = DateTime.MinValue;
+    private int _announcementSequence;
 
     public MainWindow()
     {
@@ -431,23 +435,58 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void OnAccessibilityMessageGenerated(object? sender, string message)
+    private async void OnAccessibilityMessageGenerated(object? sender, string message)
     {
-        RaiseStatusLiveRegionChanged();
+        if (string.IsNullOrWhiteSpace(message)) return;
+
+        int seq = Interlocked.Increment(ref _announcementSequence);
+        var delay = TimelineAccessibilityNotifier.ComputePostDialogDelay(_lastDialogClosedUtc, DateTime.UtcNow);
+        if (delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay);
+            if (seq != Volatile.Read(ref _announcementSequence))
+            {
+                return;
+            }
+        }
+
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            RaiseWindowNotification(message);
+        });
     }
 
-    private void RaiseStatusLiveRegionChanged()
+    private void RaiseWindowNotification(string message)
     {
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        try
         {
-            try
+            var peer = UIElementAutomationPeer.FromElement(this)
+                       ?? UIElementAutomationPeer.CreatePeerForElement(this);
+            if (peer != null)
             {
-                var peer = UIElementAutomationPeer.FromElement(AccessibilityStatusTextBlock)
-                           ?? UIElementAutomationPeer.CreatePeerForElement(AccessibilityStatusTextBlock);
-                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+                peer.RaiseNotificationEvent(
+                    AutomationNotificationKind.ActionCompleted,
+                    AutomationNotificationProcessing.ImportantMostRecent,
+                    message,
+                    "CutCraftNotification");
+                CrashLogger.LogInfo($"[A11Y] Notification raised: {message}");
             }
-            catch { }
-        });
+            else
+            {
+                CrashLogger.LogWarning($"[A11Y] MainWindow AutomationPeer was null for: {message}");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError($"[A11Y] RaiseNotificationEvent failed for: {message}", ex);
+        }
+    }
+
+    private bool? ShowTrackedFileDialog(FileDialog dialog)
+    {
+        var result = dialog.ShowDialog(this);
+        _lastDialogClosedUtc = DateTime.UtcNow;
+        return result;
     }
 
     private async void OpenProject_Click(object sender, RoutedEventArgs e)
@@ -461,8 +500,13 @@ public partial class MainWindow : Window
                 Multiselect = true
             };
 
-            if (ofd.ShowDialog() == true)
+            if (ShowTrackedFileDialog(ofd) == true)
             {
+                if (ofd.FileNames.Any(f => MediaFormats.ClassifyOpenTarget(f) == OpenTargetKind.Media))
+                {
+                    PlayPauseButton.Focus();
+                }
+
                 foreach (var file in ofd.FileNames)
                 {
                     await Vm.OpenFileOrProjectAsync(file);
@@ -486,7 +530,7 @@ public partial class MainWindow : Window
             DefaultExt = ".cutcraft"
         };
 
-        if (sfd.ShowDialog() == true)
+        if (ShowTrackedFileDialog(sfd) == true)
         {
             Vm.SaveProject(sfd.FileName);
         }
@@ -499,6 +543,7 @@ public partial class MainWindow : Window
             Owner = this
         };
         exportWindow.ShowDialog();
+        _lastDialogClosedUtc = DateTime.UtcNow;
     }
 
     private async void ImportMedia_Click(object sender, RoutedEventArgs e)
@@ -512,8 +557,9 @@ public partial class MainWindow : Window
                 Multiselect = true
             };
 
-            if (ofd.ShowDialog() == true)
+            if (ShowTrackedFileDialog(ofd) == true)
             {
+                PlayPauseButton.Focus();
                 foreach (var file in ofd.FileNames)
                 {
                     await Vm.ImportMediaAsync(file);
@@ -535,7 +581,7 @@ public partial class MainWindow : Window
             Title = "Import Subtitles"
         };
 
-        if (ofd.ShowDialog() == true)
+        if (ShowTrackedFileDialog(ofd) == true)
         {
             Vm.ImportSubtitlesFile(ofd.FileName);
         }
@@ -551,7 +597,7 @@ public partial class MainWindow : Window
             FileName = $"{Vm.CurrentProject.Name}_subtitles.srt"
         };
 
-        if (sfd.ShowDialog() == true)
+        if (ShowTrackedFileDialog(sfd) == true)
         {
             Vm.ExportSubtitlesFile(sfd.FileName);
         }
@@ -566,7 +612,7 @@ public partial class MainWindow : Window
             Multiselect = true
         };
 
-        if (ofd.ShowDialog() == true)
+        if (ShowTrackedFileDialog(ofd) == true)
         {
             foreach (var file in ofd.FileNames)
             {
@@ -695,6 +741,7 @@ public partial class MainWindow : Window
 
     private void PreviewContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        PreviewContainer.Focus();
         if (e.ClickCount == 2)
         {
             ToggleFullScreen();
@@ -737,6 +784,10 @@ public partial class MainWindow : Window
                     AddMusicAtPlayhead_Click(this, new RoutedEventArgs());
                     e.Handled = true;
                     return;
+                case Key.Space:
+                    Vm.TogglePlayPause();
+                    e.Handled = true;
+                    return;
             }
         }
 
@@ -774,8 +825,16 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space:
-                if (ShouldControlHandleSpaceKey(Keyboard.FocusedElement as DependencyObject) ||
-                    ShouldControlHandleSpaceKey(e.OriginalSource as DependencyObject))
+                if (IsFocusedElementMatching(e.OriginalSource, c => c is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem))
+                {
+                    break;
+                }
+                Vm.TogglePlayPause();
+                e.Handled = true;
+                return;
+
+            case Key.Return when Keyboard.Modifiers == ModifierKeys.None:
+                if (IsFocusedElementMatching(e.OriginalSource, c => c is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem or ListBoxItem or TabItem or System.Windows.Documents.Hyperlink))
                 {
                     break;
                 }
@@ -852,12 +911,18 @@ public partial class MainWindow : Window
         base.OnPreviewKeyDown(e);
     }
 
-    private static bool ShouldControlHandleSpaceKey(DependencyObject? source)
+    private static bool IsFocusedElementMatching(object? originalSource, Func<DependencyObject, bool> predicate)
+    {
+        return HasAncestorMatching(Keyboard.FocusedElement as DependencyObject, predicate) ||
+               HasAncestorMatching(originalSource as DependencyObject, predicate);
+    }
+
+    private static bool HasAncestorMatching(DependencyObject? source, Func<DependencyObject, bool> predicate)
     {
         var current = source;
         while (current != null)
         {
-            if (current is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem or ListBoxItem or TabItem or Slider)
+            if (predicate(current))
             {
                 return true;
             }

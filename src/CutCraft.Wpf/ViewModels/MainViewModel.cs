@@ -117,6 +117,9 @@ public partial class MainViewModel : ObservableObject
     private string _playPauseButtonText = "▶ Play";
 
     [ObservableProperty]
+    private string _playPauseAccessibleName = "Play (Space)";
+
+    [ObservableProperty]
     private string? _activeVideoPath;
 
     [ObservableProperty]
@@ -548,23 +551,27 @@ public partial class MainViewModel : ObservableObject
 
         IsPlaying = true;
         PlayPauseButtonText = "⏸ Pause";
+        PlayPauseAccessibleName = "Pause (Space)";
         _playbackStartTime = PlayheadPosition;
         _playbackStopwatch.Restart();
         _playbackTimer.Start();
 
         UpdatePlaybackState(true);
-        Notifier.Announce("Playback started.");
+        CrashLogger.LogInfo($"[Playback] Playing from {PlayheadPosition:hh\\:mm\\:ss\\.ff} (Duration={CurrentProject.Duration:hh\\:mm\\:ss\\.ff}, Video={ActiveVideoPath ?? "none"}, Audio={ActiveAudioPath ?? "none"})");
+        Notifier.Announce("Playing");
     }
 
     public void PausePlayback()
     {
         IsPlaying = false;
         PlayPauseButtonText = "▶ Play";
+        PlayPauseAccessibleName = "Play (Space)";
         _playbackStopwatch.Stop();
         _playbackTimer.Stop();
 
         UpdatePlaybackState(false);
-        Notifier.Announce("Playback paused.");
+        CrashLogger.LogInfo($"[Playback] Paused at {PlayheadPosition:hh\\:mm\\:ss\\.ff}");
+        Notifier.Announce("Paused");
     }
 
     public void UpdatePlaybackState(bool isPlaying)

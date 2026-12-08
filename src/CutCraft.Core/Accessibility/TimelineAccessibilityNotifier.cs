@@ -9,6 +9,8 @@ public interface IAccessibilityAnnouncer
 
 public class TimelineAccessibilityNotifier
 {
+    public static TimeSpan DefaultPostDialogDelay { get; } = TimeSpan.FromMilliseconds(300);
+
     private readonly IAccessibilityAnnouncer? _announcer;
 
     public event EventHandler<string>? SpokenMessageGenerated;
@@ -16,6 +18,22 @@ public class TimelineAccessibilityNotifier
     public TimelineAccessibilityNotifier(IAccessibilityAnnouncer? announcer = null)
     {
         _announcer = announcer;
+    }
+
+    public static TimeSpan ComputePostDialogDelay(
+        DateTime lastDialogClosedUtc,
+        DateTime nowUtc,
+        TimeSpan? minimumDelayAfterDialog = null)
+    {
+        if (lastDialogClosedUtc == DateTime.MinValue)
+            return TimeSpan.Zero;
+
+        var targetDelay = minimumDelayAfterDialog ?? DefaultPostDialogDelay;
+        var elapsed = nowUtc - lastDialogClosedUtc;
+        if (elapsed >= targetDelay)
+            return TimeSpan.Zero;
+
+        return elapsed < TimeSpan.Zero ? targetDelay : targetDelay - elapsed;
     }
 
     public void Announce(string message)

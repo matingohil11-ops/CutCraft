@@ -55,6 +55,18 @@ public class AccessibilityAndImportTests
     }
 
     [Fact]
+    public void Notifier_ComputePostDialogDelay_WaitsAround300MsAfterDialogClose()
+    {
+        var now = new DateTime(2026, 12, 8, 12, 0, 1, DateTimeKind.Utc);
+
+        Assert.Equal(TimeSpan.Zero, TimelineAccessibilityNotifier.ComputePostDialogDelay(DateTime.MinValue, now));
+        Assert.Equal(TimeSpan.FromMilliseconds(300), TimelineAccessibilityNotifier.ComputePostDialogDelay(now, now));
+        Assert.Equal(TimeSpan.FromMilliseconds(180), TimelineAccessibilityNotifier.ComputePostDialogDelay(now - TimeSpan.FromMilliseconds(120), now));
+        Assert.Equal(TimeSpan.Zero, TimelineAccessibilityNotifier.ComputePostDialogDelay(now - TimeSpan.FromMilliseconds(300), now));
+        Assert.Equal(TimeSpan.Zero, TimelineAccessibilityNotifier.ComputePostDialogDelay(now - TimeSpan.FromSeconds(2), now));
+    }
+
+    [Fact]
     public void MainWindowXaml_ConfiguresLiveRegionAndImportMediaShortcut()
     {
         var repoRoot = FindRepoRoot();
@@ -68,25 +80,35 @@ public class AccessibilityAndImportTests
         Assert.Contains("Header=\"_Import Media...\"", xaml);
         Assert.Contains("InputGestureText=\"Ctrl+I\"", xaml);
         Assert.Contains("Click=\"ImportMedia_Click\"", xaml);
+
+        Assert.Contains("x:Name=\"PreviewContainer\"", xaml);
+        Assert.Contains("Focusable=\"True\"", xaml);
+        Assert.Contains("x:Name=\"PlayPauseButton\"", xaml);
+        Assert.Contains("AutomationProperties.Name=\"{Binding PlayPauseAccessibleName}\"", xaml);
     }
 
     [Fact]
-    public void MainWindowCodeBehind_RaisesLiveRegionChanged_HandlesCtrlIAndCtrlOMedia_AndPreservesSpaceOnButtons()
+    public void MainWindowCodeBehind_RaisesUiaNotificationWithPostDialogDelayAndSupportsSpaceEnterPlayback()
     {
         var repoRoot = FindRepoRoot();
         var cs = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "MainWindow.xaml.cs"));
 
-        Assert.Contains("AutomationEvents.LiveRegionChanged", cs);
-        Assert.Contains("RaiseAutomationEvent(AutomationEvents.LiveRegionChanged)", cs);
+        Assert.Contains("RaiseNotificationEvent(", cs);
+        Assert.Contains("AutomationNotificationKind.ActionCompleted", cs);
+        Assert.Contains("AutomationNotificationProcessing.ImportantMostRecent", cs);
+        Assert.Contains("ComputePostDialogDelay", cs);
+        Assert.Contains("[A11Y] Notification raised:", cs);
+        Assert.Contains("PlayPauseButton.Focus()", cs);
+        Assert.Contains("case Key.Return when Keyboard.Modifiers == ModifierKeys.None:", cs);
         Assert.Contains("Vm.OpenFileOrProjectAsync", cs);
         Assert.Contains("case Key.I:", cs);
-        Assert.Contains("ShouldControlHandleSpaceKey", cs);
+        Assert.Contains("IsFocusedElementMatching", cs);
         Assert.Contains("ButtonBase", cs);
         Assert.Contains("CrashLogger.LogError", cs);
     }
 
     [Fact]
-    public void MainViewModel_SelectsAssetOnImport_AndLogsImportAndOpenErrors()
+    public void MainViewModel_SelectsAssetOnImport_LogsErrors_AndAnnouncesPlayingPaused()
     {
         var repoRoot = FindRepoRoot();
         var vm = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "ViewModels", "MainViewModel.cs"));
@@ -94,6 +116,10 @@ public class AccessibilityAndImportTests
         Assert.Contains("SelectedAsset = asset;", vm);
         Assert.Contains("Notifier.AnnounceMediaImported(asset.Name, asset.Duration);", vm);
         Assert.Contains("Notifier.AnnounceClipPlaced(", vm);
+        Assert.Contains("Notifier.Announce(\"Playing\");", vm);
+        Assert.Contains("Notifier.Announce(\"Paused\");", vm);
+        Assert.Contains("[Playback] Playing from", vm);
+        Assert.Contains("[Playback] Paused at", vm);
         Assert.Contains("CrashLogger.LogError($\"Failed to import media", vm);
         Assert.Contains("CrashLogger.LogError($\"Failed to open project", vm);
         Assert.Contains("OpenFileOrProjectAsync", vm);
