@@ -50,7 +50,7 @@ CutCraft writes daily diagnostic logs and updater logs to:
 
 When opening an issue on GitHub, please include:
 
-1. **CutCraft version:** Shown in **Help** > **About CutCraft** or the bottom-right status bar (e.g., `v1.1.6`).
+1. **CutCraft version:** Shown in **Help** > **About CutCraft** or the bottom-right status bar (e.g., `v1.1.8`).
 2. **Windows version & build:** Press `Win + R`, run `winver`, and note the version/build (e.g., `Windows 11 23H2 Build 22631`).
 3. **Screen reader / assistive tech (if applicable):** Name and version (e.g., `NVDA 2024.4`, `JAWS`, `Narrator`).
 4. **Steps to reproduce:** Clear numbered steps leading up to the problem (e.g., import clip -> split at playhead -> export MP4).
