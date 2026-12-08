@@ -11,14 +11,25 @@ public static class CrashLogger
 
     private static readonly string LogFilePath = Path.Combine(LogDirectory, $"cutcraft_{DateTime.UtcNow:yyyyMMdd}.log");
 
+    public static string LogDirectoryPath => LogDirectory;
+
+    public static string CurrentLogFilePath => LogFilePath;
+
+    public static string EnsureLogDirectory(string? directoryOverride = null)
+    {
+        var targetDir = string.IsNullOrWhiteSpace(directoryOverride) ? LogDirectory : directoryOverride;
+        if (!Directory.Exists(targetDir))
+        {
+            Directory.CreateDirectory(targetDir);
+        }
+        return targetDir;
+    }
+
     public static void Initialize()
     {
         try
         {
-            if (!Directory.Exists(LogDirectory))
-            {
-                Directory.CreateDirectory(LogDirectory);
-            }
+            EnsureLogDirectory();
             LogInfo("CutCraft session started.");
         }
         catch { }

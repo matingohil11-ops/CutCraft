@@ -126,6 +126,8 @@
                         <MenuItem Header="_Help" AutomationProperties.Name="Help Menu">
                             <MenuItem Header="Check for _Updates..." Command="{Binding ManualCheckForUpdatesCommand}"
                                       AutomationProperties.Name="Check for CutCraft Updates" />
+                            <MenuItem Header="Open _log folder" Command="{Binding OpenLogFolderCommand}"
+                                      AutomationProperties.Name="Open log folder" />
                             <MenuItem Header="_About CutCraft" Command="{Binding ShowAboutCommand}"
                                       AutomationProperties.Name="About CutCraft" />
                         </MenuItem>

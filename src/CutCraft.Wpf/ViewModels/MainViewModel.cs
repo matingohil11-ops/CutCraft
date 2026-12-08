@@ -1212,6 +1212,31 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void OpenLogFolder()
+    {
+        try
+        {
+            var logDir = CrashLogger.EnsureLogDirectory();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = logDir,
+                UseShellExecute = true
+            });
+            Notifier.Announce($"Opened log folder: {logDir}");
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError("Failed to open log folder", ex);
+            Notifier.Announce($"Could not open log folder: {ex.Message}");
+            MessageBox.Show(
+                $"Could not open log folder:\n{CrashLogger.LogDirectoryPath}\n\n{ex.Message}",
+                "CutCraft — Open Log Folder",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    [RelayCommand]
     public void ShowAbout()
     {
         InstalledVersionDisplay = UpdateManager.CurrentVersionString;
