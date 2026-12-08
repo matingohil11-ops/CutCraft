@@ -121,7 +121,10 @@ public class FFmpegProcessExporter : IMediaExporter
         catch (Win32Exception)
         {
             result.Success = false;
-            result.ErrorMessage = "FFmpeg executable was not found. Please install FFmpeg (for example: 'winget install Gyan.FFmpeg') or place ffmpeg.exe in the CutCraft application folder.";
+            var status = FFmpegToolLocator.CheckAvailability();
+            result.ErrorMessage = status.IsComplete
+                ? $"FFmpeg could not be launched from '{_ffmpegPath}'."
+                : FFmpegToolLocator.BuildMissingToolsMessage(status);
         }
         catch (Exception ex)
         {

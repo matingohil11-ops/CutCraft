@@ -213,4 +213,44 @@ public class TimelineEngine
         if (frames < 0) return TimeSpan.Zero;
         return TimeSpan.FromSeconds(frames / Math.Max(1.0, fps));
     }
+
+    public static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
+    {
+        double elapsed = (playhead - clip.TimelineStart).TotalSeconds;
+        double remaining = (clip.TimelineEnd - playhead).TotalSeconds;
+        double mult = 1.0;
+        if (clip.AudioFadeIn > 0.01 && elapsed < clip.AudioFadeIn)
+        {
+            mult = Math.Min(mult, Math.Clamp(elapsed / clip.AudioFadeIn, 0.0, 1.0));
+        }
+        if (clip.AudioFadeOut > 0.01 && remaining < clip.AudioFadeOut)
+        {
+            mult = Math.Min(mult, Math.Clamp(remaining / clip.AudioFadeOut, 0.0, 1.0));
+        }
+        return mult;
+    }
+
+    public static (double Volume, bool IsMuted) ComputePreviewAudio(
+        Clip? clip,
+        Track? track,
+        double masterVolume,
+        bool isMasterMuted,
+        TimeSpan playhead)
+    {
+        if (clip == null)
+        {
+            return (0.0, true);
+        }
+
+        bool isMuted = isMasterMuted || clip.IsMuted || (track?.IsMuted ?? false);
+        if (isMuted)
+        {
+            return (0.0, true);
+        }
+
+        double trackVol = track?.Volume ?? 1.0;
+        double fadeMultiplier = ComputeAudioFadeMultiplier(clip, playhead);
+        double effectiveVolume = Math.Clamp(clip.Volume * trackVol * masterVolume * fadeMultiplier, 0.0, 1.0);
+        return (effectiveVolume, false);
+    }
 }

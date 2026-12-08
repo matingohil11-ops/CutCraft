@@ -1,5 +1,8 @@
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CutCraft.Core.Updates;
@@ -10,10 +13,10 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointSeven()
+    public void UpdateManager_CurrentVersion_IsOnePointOnePointEight()
     {
-        Assert.Equal("1.1.7", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 7), UpdateManager.CurrentVersion);
+        Assert.Equal("1.1.8", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 1, 8), UpdateManager.CurrentVersion);
     }
 
     [Theory]
@@ -405,6 +408,433 @@ public class AutoUpdaterTests
         Assert.False(badJsonResult.IsSuccess);
         Assert.False(badJsonResult.IsNetworkError);
         Assert.Contains("parse", badJsonResult.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenCopyFails_ShowsErrorNeverUpdateCompleteAndRestoresBackup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_fail_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var subDir = Path.Combine(appDir, "sub");
+        var backupDir = Path.Combine(root, "backup");
+        var stageNewDir = Path.Combine(root, "newpkg");
+        var zipPath = Path.Combine(root, "update.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(Path.Combine(stageNewDir, "sub"));
+
+        try
+        {
+            var oldExe = Path.Combine(appDir, "CutCraft.exe");
+            var oldSub = Path.Combine(subDir, "lib.dll");
+            var lockedFile = Path.Combine(appDir, "zz_locked.dat");
+            File.WriteAllText(oldExe, "old-v1.1.6");
+            File.WriteAllText(oldSub, "old-lib");
+            File.WriteAllText(lockedFile, "old-locked");
+
+            File.WriteAllText(Path.Combine(stageNewDir, "CutCraft.exe"), "new-v1.2.0");
+            File.WriteAllText(Path.Combine(stageNewDir, "sub", "lib.dll"), "new-lib");
+            File.WriteAllText(Path.Combine(stageNewDir, "zz_locked.dat"), "new-locked");
+            ZipFile.CreateFromDirectory(stageNewDir, zipPath);
+
+            var script = UpdateManager.BuildUpdaterScript(zipPath, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            // Open with FileShare.Read (simulates a locked executable/DLL: readable for backup, fails on overwrite)
+            using var lockStream = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("[ERROR]", output);
+            Assert.DoesNotContain("update complete", output, StringComparison.OrdinalIgnoreCase);
+
+            // Verify old files were restored into appDir
+            Assert.Equal("old-v1.1.6", File.ReadAllText(oldExe));
+            Assert.Equal("old-lib", File.ReadAllText(oldSub));
+
+            // Verify backup of old version is kept intact
+            Assert.True(Directory.Exists(backupDir));
+            Assert.Equal("old-v1.1.6", File.ReadAllText(Path.Combine(backupDir, "CutCraft.exe")));
+            Assert.Equal("old-lib", File.ReadAllText(Path.Combine(backupDir, "sub", "lib.dll")));
+            Assert.Equal("old-locked", File.ReadAllText(Path.Combine(backupDir, "zz_locked.dat")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenUpdateSucceeds_AppliesNewFilesAndKeepsBackup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_ok_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var backupDir = Path.Combine(root, "backup");
+        var stageNewDir = Path.Combine(root, "newpkg");
+        var zipPath = Path.Combine(root, "update.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(stageNewDir);
+
+        try
+        {
+            var appExe = Path.Combine(appDir, "CutCraft.exe");
+            File.WriteAllText(appExe, "old-v1.1.6");
+            File.WriteAllText(Path.Combine(stageNewDir, "CutCraft.exe"), "new-v1.2.0");
+            ZipFile.CreateFromDirectory(stageNewDir, zipPath);
+
+            var script = UpdateManager.BuildUpdaterScript(zipPath, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("CutCraft update complete!", output);
+            Assert.Equal("new-v1.2.0", File.ReadAllText(appExe));
+            Assert.True(Directory.Exists(backupDir));
+            Assert.Equal("old-v1.1.6", File.ReadAllText(Path.Combine(backupDir, "CutCraft.exe")));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void BuildUpdaterScript_WhenPackageMissing_ReportsErrorAndNeverUpdateComplete()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_missing_{Guid.NewGuid():N}");
+        var appDir = Path.Combine(root, "app");
+        var backupDir = Path.Combine(root, "backup");
+        var missingZip = Path.Combine(root, "missing.zip");
+        var scriptPath = Path.Combine(root, "updater.bat");
+
+        Directory.CreateDirectory(appDir);
+
+        try
+        {
+            var script = UpdateManager.BuildUpdaterScript(missingZip, appDir, 999999, restartApp: false, backupDir: backupDir);
+            File.WriteAllText(scriptPath, script);
+
+            var (exitCode, output) = RunUpdaterScript(scriptPath);
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("[ERROR]", output);
+            Assert.DoesNotContain("update complete", output, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    private static (int ExitCode, string Output) RunUpdaterScript(string scriptPath)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            Arguments = $"/c \"\"{scriptPath}\"\"",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Path.GetDirectoryName(scriptPath) ?? Path.GetTempPath()
+        };
+        psi.Environment["CUTCRAFT_UPDATER_NOPAUSE"] = "1";
+
+        using var process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start cmd.exe");
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(30000))
+        {
+            try { process.Kill(true); } catch { }
+            throw new TimeoutException("Updater script timed out.");
+        }
+
+        var output = stdoutTask.GetAwaiter().GetResult() + Environment.NewLine + stderrTask.GetAwaiter().GetResult();
+        return (process.ExitCode, output);
+    }
+
+    [Fact]
+    public void UpdateManager_DefaultTimeouts_SeparateManifestFromDownloadAndUseInfiniteHttpClient()
+    {
+        var updater = new UpdateManager();
+
+        Assert.Equal(Timeout.InfiniteTimeSpan, updater.HttpClientTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(15), updater.ManifestCheckTimeout);
+        Assert.True(updater.DownloadHeadersTimeout >= TimeSpan.FromSeconds(60));
+        Assert.True(updater.DownloadStallTimeout >= TimeSpan.FromSeconds(60));
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_WhenManifestExceedsManifestCheckTimeout_ReportsNetworkError()
+    {
+        using var slowClient = new HttpClient(new AsyncStubHttpMessageHandler(async (_, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+        }));
+
+        var updater = new UpdateManager(slowClient)
+        {
+            RemoteManifestUrl = "https://example.com/update-manifest.json",
+            ManifestCheckTimeout = TimeSpan.FromMilliseconds(50)
+        };
+
+        var result = await updater.CheckForUpdatesAsync();
+
+        Assert.False(result.IsSuccess);
+        Assert.True(result.IsNetworkError);
+        Assert.False(result.HasUpdate);
+        Assert.Contains("timed out", result.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_SucceedsWhenTotalDurationExceedsManifestTimeout()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_slow_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var payload = new byte[4096];
+            for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i % 251);
+            var expectedSha = Convert.ToHexString(SHA256.HashData(payload));
+
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new ChunkedTestStream(payload, chunkSize: 1024, delayPerChunk: TimeSpan.FromMilliseconds(60));
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = payload.Length;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                ManifestCheckTimeout = TimeSpan.FromMilliseconds(40),
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromSeconds(2)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = payload.Length,
+                Sha256Checksum = expectedSha
+            };
+
+            var downloadedPath = await updater.DownloadUpdateAsync(update, destinationDir);
+
+            Assert.True(File.Exists(downloadedPath));
+            Assert.Equal(expectedSha, UpdateManager.ComputeSha256(downloadedPath));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_WhenStreamStalls_ThrowsTimeoutAndCleansUpTempFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_stall_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var firstChunk = new byte[1024];
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new StallingAfterFirstChunkStream(firstChunk);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = 4096;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromMilliseconds(80)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = 4096
+            };
+
+            var ex = await Assert.ThrowsAsync<TimeoutException>(async () =>
+            {
+                await updater.DownloadUpdateAsync(update, destinationDir);
+            });
+
+            Assert.Contains("stalled", ex.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.zip"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadUpdateAsync_WhenStreamFailsMidTransfer_CleansUpTempFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_dl_ioerr_{Guid.NewGuid():N}");
+        var destinationDir = Path.Combine(tempDir, "updates");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var firstChunk = new byte[1024];
+            using var client = new HttpClient(new AsyncStubHttpMessageHandler((_, _) =>
+            {
+                var stream = new FailingAfterFirstChunkStream(firstChunk);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(stream)
+                };
+                resp.Content.Headers.ContentLength = 4096;
+                return Task.FromResult(resp);
+            }))
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+
+            var updater = new UpdateManager(client)
+            {
+                DownloadHeadersTimeout = TimeSpan.FromSeconds(5),
+                DownloadStallTimeout = TimeSpan.FromSeconds(5)
+            };
+
+            var update = new UpdateInfo
+            {
+                Version = "1.2.0",
+                DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
+                FileSizeBytes = 4096
+            };
+
+            await Assert.ThrowsAsync<IOException>(async () =>
+            {
+                await updater.DownloadUpdateAsync(update, destinationDir);
+            });
+
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.tmp"));
+            Assert.Empty(Directory.GetFiles(destinationDir, "*.zip"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+        }
+    }
+
+    private sealed class AsyncStubHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return responder(request, cancellationToken);
+        }
+    }
+
+    private abstract class ReadOnlyTestStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class ChunkedTestStream(byte[] data, int chunkSize, TimeSpan delayPerChunk) : ReadOnlyTestStream
+    {
+        private int _offset;
+        public override long Length => data.Length;
+        public override long Position { get => _offset; set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset >= data.Length)
+                return 0;
+
+            await Task.Delay(delayPerChunk, cancellationToken);
+            int toCopy = Math.Min(Math.Min(chunkSize, buffer.Length), data.Length - _offset);
+            data.AsMemory(_offset, toCopy).CopyTo(buffer);
+            _offset += toCopy;
+            return toCopy;
+        }
+    }
+
+    private sealed class StallingAfterFirstChunkStream(byte[] firstChunk) : ReadOnlyTestStream
+    {
+        private bool _sentFirst;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sentFirst)
+            {
+                _sentFirst = true;
+                int toCopy = Math.Min(firstChunk.Length, buffer.Length);
+                firstChunk.AsMemory(0, toCopy).CopyTo(buffer);
+                return toCopy;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+            return 0;
+        }
+    }
+
+    private sealed class FailingAfterFirstChunkStream(byte[] firstChunk) : ReadOnlyTestStream
+    {
+        private bool _sentFirst;
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (!_sentFirst)
+            {
+                _sentFirst = true;
+                int toCopy = Math.Min(firstChunk.Length, buffer.Length);
+                firstChunk.AsMemory(0, toCopy).CopyTo(buffer);
+                return ValueTask.FromResult(toCopy);
+            }
+
+            throw new IOException("Simulated connection reset during update download.");
+        }
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

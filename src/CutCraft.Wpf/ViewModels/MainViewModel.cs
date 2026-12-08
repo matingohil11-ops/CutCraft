@@ -7,11 +7,13 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CutCraft.Core.Accessibility;
 using CutCraft.Core.Commands;
+using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
 using CutCraft.Core.Serialization;
 using CutCraft.Core.Subtitles;
 using CutCraft.Core.Timeline;
 using CutCraft.Core.Updates;
+using CutCraft.Media;
 using CutCraft.Media.Analysis;
 using CutCraft.Media.Export;
 using CutCraft.Media.Proxy;
@@ -90,6 +92,19 @@ public partial class MainViewModel : ObservableObject
         else if (e.PropertyName is nameof(Clip.Volume) or nameof(Clip.IsMuted) or nameof(Clip.AudioFadeIn) or nameof(Clip.AudioFadeOut))
         {
             UpdatePlaybackState(IsPlaying);
+            if (sender is Clip clip)
+            {
+                if (e.PropertyName == nameof(Clip.Volume))
+                {
+                    CrashLogger.LogInfo($"[Audio] Clip '{clip.Name}' volume changed to {clip.Volume:P0}");
+                    Notifier.AnnounceVolumeChanged(clip.Name, clip.Volume);
+                }
+                else if (e.PropertyName == nameof(Clip.IsMuted))
+                {
+                    CrashLogger.LogInfo($"[Audio] Clip '{clip.Name}' IsMuted changed to {clip.IsMuted}");
+                    Notifier.AnnounceMuteChanged(clip.Name, clip.IsMuted);
+                }
+            }
         }
         else if (e.PropertyName is nameof(Clip.TransitionIn))
         {
@@ -113,6 +128,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private string _playPauseButtonText = "▶ Play";
+
+    [ObservableProperty]
+    private string _playPauseAccessibleName = "Play (Space)";
 
     [ObservableProperty]
     private string? _activeVideoPath;
@@ -140,6 +158,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private double _activeAudioSpeed = 1.0;
+
+    [ObservableProperty]
+    private bool _isMasterMuted;
 
     [ObservableProperty]
     private string _previewOverlayMessage = "CutCraft Video Preview Screen";
@@ -546,23 +567,27 @@ public partial class MainViewModel : ObservableObject
 
         IsPlaying = true;
         PlayPauseButtonText = "⏸ Pause";
+        PlayPauseAccessibleName = "Pause (Space)";
         _playbackStartTime = PlayheadPosition;
         _playbackStopwatch.Restart();
         _playbackTimer.Start();
 
         UpdatePlaybackState(true);
-        Notifier.Announce("Playback started.");
+        CrashLogger.LogInfo($"[Playback] Playing from {PlayheadPosition:hh\\:mm\\:ss\\.ff} (Duration={CurrentProject.Duration:hh\\:mm\\:ss\\.ff}, Video={ActiveVideoPath ?? "none"}, Audio={ActiveAudioPath ?? "none"})");
+        Notifier.Announce("Playing");
     }
 
     public void PausePlayback()
     {
         IsPlaying = false;
         PlayPauseButtonText = "▶ Play";
+        PlayPauseAccessibleName = "Play (Space)";
         _playbackStopwatch.Stop();
         _playbackTimer.Stop();
 
         UpdatePlaybackState(false);
-        Notifier.Announce("Playback paused.");
+        CrashLogger.LogInfo($"[Playback] Paused at {PlayheadPosition:hh\\:mm\\:ss\\.ff}");
+        Notifier.Announce("Paused");
     }
 
     public void UpdatePlaybackState(bool isPlaying)
@@ -614,10 +639,10 @@ public partial class MainViewModel : ObservableObject
             var relAudioSec = (PlayheadPosition - audioClip.TimelineStart).TotalSeconds * audioClip.Speed;
             ActiveAudioPosition = audioClip.InPoint + TimeSpan.FromSeconds(relAudioSec);
             ActiveAudioSpeed = Math.Clamp(audioClip.Speed * PlaybackSpeed, 0.1, 8.0);
-            ActiveAudioIsMuted = audioClip.IsMuted || (audioTrack?.IsMuted ?? false);
-            double fadeMultiplier = ComputeAudioFadeMultiplier(audioClip, PlayheadPosition);
-            double trackVol = audioTrack?.Volume ?? 1.0;
-            ActiveAudioVolume = ActiveAudioIsMuted ? 0.0 : Math.Clamp(audioClip.Volume * trackVol * CurrentProject.MasterVolume * fadeMultiplier, 0.0, 1.0);
+            var (effectiveVol, effectiveMuted) = TimelineEngine.ComputePreviewAudio(
+                audioClip, audioTrack, CurrentProject.MasterVolume, IsMasterMuted, PlayheadPosition);
+            ActiveAudioIsMuted = effectiveMuted;
+            ActiveAudioVolume = effectiveVol;
         }
         else
         {
@@ -797,18 +822,53 @@ public partial class MainViewModel : ObservableObject
 
     public static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
     {
-        double elapsed = (playhead - clip.TimelineStart).TotalSeconds;
-        double remaining = (clip.TimelineEnd - playhead).TotalSeconds;
-        double mult = 1.0;
-        if (clip.AudioFadeIn > 0.01 && elapsed < clip.AudioFadeIn)
+        return TimelineEngine.ComputeAudioFadeMultiplier(clip, playhead);
+    }
+
+    [RelayCommand]
+    public void ToggleMuteSelectedClip()
+    {
+        if (SelectedClip == null)
         {
-            mult = Math.Min(mult, Math.Clamp(elapsed / clip.AudioFadeIn, 0.0, 1.0));
+            Notifier.Announce("No clip selected to mute.");
+            return;
         }
-        if (clip.AudioFadeOut > 0.01 && remaining < clip.AudioFadeOut)
+
+        SelectedClip.IsMuted = !SelectedClip.IsMuted;
+    }
+
+    [RelayCommand]
+    public void ToggleMasterMute()
+    {
+        IsMasterMuted = !IsMasterMuted;
+        UpdatePlaybackState(IsPlaying);
+        CrashLogger.LogInfo($"[Audio] Master audio IsMuted={IsMasterMuted}");
+        Notifier.AnnounceMuteChanged("Master audio", IsMasterMuted);
+    }
+
+    [RelayCommand]
+    public void IncreaseMasterVolume()
+    {
+        AdjustMasterVolume(0.10);
+    }
+
+    [RelayCommand]
+    public void DecreaseMasterVolume()
+    {
+        AdjustMasterVolume(-0.10);
+    }
+
+    private void AdjustMasterVolume(double delta)
+    {
+        var updated = Math.Clamp(Math.Round((CurrentProject.MasterVolume + delta) * 100.0) / 100.0, 0.0, 1.0);
+        CurrentProject.MasterVolume = updated;
+        if (delta > 0 && IsMasterMuted)
         {
-            mult = Math.Min(mult, Math.Clamp(remaining / clip.AudioFadeOut, 0.0, 1.0));
+            IsMasterMuted = false;
         }
-        return mult;
+        UpdatePlaybackState(IsPlaying);
+        CrashLogger.LogInfo($"[Audio] Master volume changed to {updated:P0} (IsMasterMuted={IsMasterMuted})");
+        Notifier.AnnounceVolumeChanged("Master", updated);
     }
 
     public async Task<string?> GenerateProxyForActiveClipAsync()
@@ -910,6 +970,36 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Verifies that ffmpeg.exe and ffprobe.exe are available on startup.
+    /// Logs resolved paths or displays an accessible warning if missing.
+    /// </summary>
+    public string? CheckFFmpegOnStartup(FFmpegAvailabilityStatus? overrideStatus = null)
+    {
+        var status = overrideStatus ?? FFmpegToolLocator.CheckAvailability();
+        if (status.IsComplete)
+        {
+            CrashLogger.LogInfo($"FFmpeg tools located. ffmpeg='{status.FfmpegPath}', ffprobe='{status.FfprobePath}'");
+            return null;
+        }
+
+        var message = FFmpegToolLocator.BuildMissingToolsMessage(status);
+        CrashLogger.LogWarning($"FFmpeg tools not found at startup: {status.MissingToolsSummary}");
+
+        InstalledVersionDisplay = UpdateManager.CurrentVersionString;
+        LatestVersionDisplay = UpdateManager.CurrentVersionString;
+        UpdateNotificationTitle = "FFmpeg Not Found";
+        UpdateNotificationMessage = message;
+        UpdateActionButtonsVisibility = Visibility.Collapsed;
+        UpToDateOrErrorDismissVisibility = Visibility.Visible;
+        DownloadProgressVisibility = Visibility.Collapsed;
+        IsUpdateNotificationVisible = true;
+        UpdateNotificationVisibility = Visibility.Visible;
+
+        Notifier.Announce($"Warning: {status.MissingToolsSummary} not found. Export and proxy generation require FFmpeg. See startup instructions to install FFmpeg.");
+        return message;
+    }
+
+    /// <summary>
     /// Checks for updates on startup if enabled. If no update or offline, does not interrupt the user.
     /// If update available (and not skipped), displays notification with options.
     /// </summary>
@@ -941,9 +1031,10 @@ public partial class MainViewModel : ObservableObject
                 ShowPendingUpdateNotification(result.Update, result.Message);
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Do not interrupt user on startup if check fails
+            CrashLogger.LogWarning($"Startup update check failed: {ex.Message}");
         }
     }
 
@@ -994,6 +1085,7 @@ public partial class MainViewModel : ObservableObject
 
             if (!result.IsSuccess)
             {
+                CrashLogger.LogWarning($"Update check failed: {result.ErrorMessage ?? result.Message}");
                 _pendingUpdate = null;
                 UpdateNotificationTitle = "Update Check Failed";
                 UpdateNotificationMessage = result.Message;
@@ -1035,6 +1127,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError("Unexpected error checking for updates", ex);
             _pendingUpdate = null;
             UpdateButtonText = "🔄 Check Updates";
             UpdateButtonAccessibleText = "Update check failed. Click to try again.";
@@ -1120,6 +1213,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError("Update download or installation failed", ex);
             _pendingUpdate = null;
             IsDownloadingUpdate = false;
             DownloadProgressVisibility = Visibility.Collapsed;
@@ -1177,6 +1271,31 @@ public partial class MainViewModel : ObservableObject
 
         IsUpdateNotificationVisible = false;
         UpdateNotificationVisibility = Visibility.Collapsed;
+    }
+
+    [RelayCommand]
+    public void OpenLogFolder()
+    {
+        try
+        {
+            var logDir = CrashLogger.EnsureLogDirectory();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = logDir,
+                UseShellExecute = true
+            });
+            Notifier.Announce($"Opened log folder: {logDir}");
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError("Failed to open log folder", ex);
+            Notifier.Announce($"Could not open log folder: {ex.Message}");
+            MessageBox.Show(
+                $"Could not open log folder:\n{CrashLogger.LogDirectoryPath}\n\n{ex.Message}",
+                "CutCraft — Open Log Folder",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     [RelayCommand]
@@ -1254,7 +1373,7 @@ public partial class MainViewModel : ObservableObject
             SelectedClip = null;
             SelectedCaption = null;
             SelectedOverlay = null;
-            SelectedAsset = null;
+            SelectedAsset = CurrentProject.MediaLibrary.FirstOrDefault();
             SubtitleValidationSummary = "";
             SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
             CurrentProject.NotifyDurationChanged();
@@ -1263,7 +1382,29 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to open project '{filePath}'", ex);
             Notifier.Announce($"Error loading project: {ex.Message}");
+        }
+    }
+
+    public async Task OpenFileOrProjectAsync(string filePath)
+    {
+        switch (MediaFormats.ClassifyOpenTarget(filePath))
+        {
+            case OpenTargetKind.Media:
+                await ImportMediaAsync(filePath);
+                break;
+            case OpenTargetKind.Subtitle:
+                ImportSubtitlesFile(filePath);
+                break;
+            case OpenTargetKind.Project:
+                OpenProject(filePath);
+                break;
+            default:
+                var name = Path.GetFileName(filePath);
+                CrashLogger.LogError($"Unsupported file type opened: '{filePath}'");
+                Notifier.Announce($"Unsupported file type: {name}");
+                break;
         }
     }
 
@@ -1277,6 +1418,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to save project '{filePath}'", ex);
             Notifier.Announce($"Error saving project: {ex.Message}");
         }
     }
@@ -1289,6 +1431,7 @@ public partial class MainViewModel : ObservableObject
             Notifier.Announce($"Importing {Path.GetFileName(filePath)}...");
             var asset = await _mediaAnalyzer.AnalyzeAssetAsync(filePath);
             CurrentProject.MediaLibrary.Add(asset);
+            SelectedAsset = asset;
 
             var targetTrack = asset.Type == AssetType.Audio
                 ? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio)
@@ -1322,10 +1465,11 @@ public partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(CurrentProject));
             OnPropertyChanged(nameof(PlayheadSeconds));
             UpdatePlaybackState(IsPlaying);
-            Notifier.Announce($"Imported {asset.Name} ({asset.Duration.TotalSeconds:F1}s)");
+            Notifier.AnnounceMediaImported(asset.Name, asset.Duration);
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to import media '{filePath}'", ex);
             Notifier.Announce($"Failed to import media: {ex.Message}");
         }
     }
@@ -1392,6 +1536,7 @@ public partial class MainViewModel : ObservableObject
             {
                 CurrentProject.MediaLibrary.Add(asset);
             }
+            SelectedAsset = asset;
 
             var audioTrack = CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio);
             if (audioTrack == null)
@@ -1427,6 +1572,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to add music '{filePath}'", ex);
             Notifier.Announce($"Failed to add music: {ex.Message}");
         }
     }
@@ -1436,7 +1582,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (SelectedAsset == null)
         {
-            Notifier.Announce("No media asset selected.");
+            Notifier.Announce("No media asset selected. Import media or select an item in the Media Library.");
             return;
         }
 
@@ -1473,7 +1619,7 @@ public partial class MainViewModel : ObservableObject
         SelectedClip = newClip;
 
         RefreshProjectTimelineState();
-        Notifier.Announce($"Placed '{SelectedAsset.Name}' at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)} on {targetTrack.Name}");
+        Notifier.AnnounceClipPlaced(SelectedAsset.Name, PlayheadPosition, targetTrack.Name, CurrentProject.FrameRate);
     }
 
     [RelayCommand]

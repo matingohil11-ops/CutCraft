@@ -1,7 +1,8 @@
 param(
     [string]$Configuration = "Release",
     [switch]$RunTests = $true,
-    [switch]$Publish = $false
+    [switch]$Publish = $false,
+    [switch]$SkipFFmpegBundle = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,6 +43,13 @@ if ($Publish) {
     Write-Host "`n[3/3] Publishing Standalone Windows App..." -ForegroundColor Yellow
     $publishDir = Join-Path $scriptRoot "publish\win-x64"
     & $dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c $Configuration -r win-x64 --self-contained true -o $publishDir
+    if (-not $SkipFFmpegBundle) {
+        $bundleScript = Join-Path $scriptRoot "scripts\bundle-ffmpeg.ps1"
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $bundleScript -DestinationDir $publishDir
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "FFmpeg bundling failed with exit code $LASTEXITCODE"
+        }
+    }
     Write-Host "`nPublished executable ready at: $publishDir\CutCraft.exe" -ForegroundColor Green
 }
 

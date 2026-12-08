@@ -54,6 +54,11 @@ jobs:
           exit 1
         }
 
+    - name: Bundle FFmpeg, FFprobe & License
+      if: startsWith(github.ref, 'refs/tags/v') && steps.check_release.outputs.exists != 'true'
+      run: |
+        .\scripts\bundle-ffmpeg.ps1 -DestinationDir publish/win-x64
+
     - name: Compress Release Package
       if: startsWith(github.ref, 'refs/tags/v') && steps.check_release.outputs.exists != 'true'
       run: |

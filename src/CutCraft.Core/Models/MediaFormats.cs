@@ -3,6 +3,14 @@ using System.IO;
 
 namespace CutCraft.Core.Models;
 
+public enum OpenTargetKind
+{
+    Unknown,
+    Project,
+    Media,
+    Subtitle
+}
+
 /// <summary>
 /// Comprehensive registry of all supported video, audio, and image media extensions
 /// recognized and playable by CutCraft.
@@ -155,6 +163,19 @@ public static class MediaFormats
         var ext = NormalizeExtension(filePathOrExt);
         return !string.IsNullOrEmpty(ext) &&
                (VideoExtensions.Contains(ext) || AudioExtensions.Contains(ext) || ImageExtensions.Contains(ext));
+    }
+
+    /// <summary>
+    /// Classifies a file path as Project, Media, Subtitle, or Unknown for Open/Drop routing.
+    /// </summary>
+    public static OpenTargetKind ClassifyOpenTarget(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return OpenTargetKind.Unknown;
+        var ext = NormalizeExtension(filePath);
+        if (ext is ".cutcraft" or ".json") return OpenTargetKind.Project;
+        if (ext is ".srt" or ".vtt") return OpenTargetKind.Subtitle;
+        if (IsSupportedMedia(ext)) return OpenTargetKind.Media;
+        return OpenTargetKind.Unknown;
     }
 
     /// <summary>

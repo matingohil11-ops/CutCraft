@@ -51,6 +51,8 @@
             <TextBlock Text="Audio Controls" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,4,0,4" />
             <Border Background="#1E1E1E" Padding="10" CornerRadius="4" BorderBrush="{StaticResource BorderDark}" BorderThickness="1" Margin="0,0,0,12">
                 <StackPanel>
+                    <CheckBox Content="Mute Clip Audio" IsChecked="{Binding IsMuted}" Foreground="{StaticResource TextLight}"
+                              Margin="0,0,0,8" AutomationProperties.Name="Mute selected clip audio" />
                     <TextBlock Text="Volume" Foreground="#AAAAAA" FontSize="11" />
                     <DockPanel Margin="0,2,0,8">
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Volume, StringFormat='{}{0:0%}'}" Foreground="{StaticResource AccentColor}" Width="45" TextAlignment="Right" />
