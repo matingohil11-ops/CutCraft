@@ -50,7 +50,10 @@
                     <Menu DockPanel.Dock="Left" Background="Transparent" Foreground="{StaticResource TextLight}" FontSize="13">
                         <MenuItem Header="_File">
                             <MenuItem Header="_New Project" InputGestureText="Ctrl+N" Command="{Binding NewProjectCommand}" />
-                            <MenuItem Header="_Open Project..." InputGestureText="Ctrl+O" Click="OpenProject_Click" />
+                            <MenuItem Header="_Open Project or Media..." InputGestureText="Ctrl+O" Click="OpenProject_Click"
+                                      AutomationProperties.Name="Open Project or Media (Ctrl+O)" />
+                            <MenuItem Header="_Import Media..." InputGestureText="Ctrl+I" Click="ImportMedia_Click"
+                                      AutomationProperties.Name="Import Media (Ctrl+I)" />
                             <MenuItem Header="_Save Project" InputGestureText="Ctrl+S" Click="SaveProject_Click" />
                             <Separator />
                             <MenuItem Header="_Export MP4..." InputGestureText="Ctrl+E" Click="Export_Click" />
@@ -841,9 +844,10 @@
                     <TextBlock Text="{Binding CurrentProject.Duration, StringFormat='Total Duration: {0:hh\\:mm\\:ss}'}"
                                Foreground="#AAAAAA" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" />
                 </StackPanel>
-                <TextBlock Text="{Binding AccessibilityStatus}" Foreground="#00BCF9" FontSize="12" FontWeight="Medium"
+                <TextBlock x:Name="AccessibilityStatusTextBlock"
+                           Text="{Binding AccessibilityStatus}" Foreground="#00BCF9" FontSize="12" FontWeight="Medium"
                            AutomationProperties.LiveSetting="Assertive"
-                           AutomationProperties.Name="Screen Reader Live Announcement Status" />
+                           AutomationProperties.Name="{Binding AccessibilityStatus}" />
             </DockPanel>
         </Border>
     </Grid>

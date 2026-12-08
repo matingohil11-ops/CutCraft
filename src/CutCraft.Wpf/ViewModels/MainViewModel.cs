@@ -1315,7 +1315,7 @@ public partial class MainViewModel : ObservableObject
             SelectedClip = null;
             SelectedCaption = null;
             SelectedOverlay = null;
-            SelectedAsset = null;
+            SelectedAsset = CurrentProject.MediaLibrary.FirstOrDefault();
             SubtitleValidationSummary = "";
             SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
             CurrentProject.NotifyDurationChanged();
@@ -1324,7 +1324,29 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to open project '{filePath}'", ex);
             Notifier.Announce($"Error loading project: {ex.Message}");
+        }
+    }
+
+    public async Task OpenFileOrProjectAsync(string filePath)
+    {
+        switch (MediaFormats.ClassifyOpenTarget(filePath))
+        {
+            case OpenTargetKind.Media:
+                await ImportMediaAsync(filePath);
+                break;
+            case OpenTargetKind.Subtitle:
+                ImportSubtitlesFile(filePath);
+                break;
+            case OpenTargetKind.Project:
+                OpenProject(filePath);
+                break;
+            default:
+                var name = Path.GetFileName(filePath);
+                CrashLogger.LogError($"Unsupported file type opened: '{filePath}'");
+                Notifier.Announce($"Unsupported file type: {name}");
+                break;
         }
     }
 
@@ -1338,6 +1360,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to save project '{filePath}'", ex);
             Notifier.Announce($"Error saving project: {ex.Message}");
         }
     }
@@ -1350,6 +1373,7 @@ public partial class MainViewModel : ObservableObject
             Notifier.Announce($"Importing {Path.GetFileName(filePath)}...");
             var asset = await _mediaAnalyzer.AnalyzeAssetAsync(filePath);
             CurrentProject.MediaLibrary.Add(asset);
+            SelectedAsset = asset;
 
             var targetTrack = asset.Type == AssetType.Audio
                 ? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio)
@@ -1383,10 +1407,11 @@ public partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(CurrentProject));
             OnPropertyChanged(nameof(PlayheadSeconds));
             UpdatePlaybackState(IsPlaying);
-            Notifier.Announce($"Imported {asset.Name} ({asset.Duration.TotalSeconds:F1}s)");
+            Notifier.AnnounceMediaImported(asset.Name, asset.Duration);
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to import media '{filePath}'", ex);
             Notifier.Announce($"Failed to import media: {ex.Message}");
         }
     }
@@ -1453,6 +1478,7 @@ public partial class MainViewModel : ObservableObject
             {
                 CurrentProject.MediaLibrary.Add(asset);
             }
+            SelectedAsset = asset;
 
             var audioTrack = CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio);
             if (audioTrack == null)
@@ -1488,6 +1514,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            CrashLogger.LogError($"Failed to add music '{filePath}'", ex);
             Notifier.Announce($"Failed to add music: {ex.Message}");
         }
     }
@@ -1497,7 +1524,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (SelectedAsset == null)
         {
-            Notifier.Announce("No media asset selected.");
+            Notifier.Announce("No media asset selected. Import media or select an item in the Media Library.");
             return;
         }
 
@@ -1534,7 +1561,7 @@ public partial class MainViewModel : ObservableObject
         SelectedClip = newClip;
 
         RefreshProjectTimelineState();
-        Notifier.Announce($"Placed '{SelectedAsset.Name}' at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)} on {targetTrack.Name}");
+        Notifier.AnnounceClipPlaced(SelectedAsset.Name, PlayheadPosition, targetTrack.Name, CurrentProject.FrameRate);
     }
 
     [RelayCommand]

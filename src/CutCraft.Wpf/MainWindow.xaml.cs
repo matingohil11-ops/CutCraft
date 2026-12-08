@@ -1,6 +1,10 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
 using CutCraft.Wpf.ViewModels;
 using CutCraft.Wpf.Views;
@@ -38,9 +42,14 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
-        if (DataContext is MainViewModel vm && vm.IsPlaying)
+        if (DataContext is MainViewModel vm)
         {
-            vm.PausePlayback();
+            vm.Notifier.SpokenMessageGenerated -= OnAccessibilityMessageGenerated;
+            vm.CommandManager.AccessibilityNotification -= OnAccessibilityMessageGenerated;
+            if (vm.IsPlaying)
+            {
+                vm.PausePlayback();
+            }
         }
         try { VideoPreviewElement.Stop(); VideoPreviewElement.Source = null; } catch { }
         try { AudioPreviewElement.Stop(); AudioPreviewElement.Source = null; } catch { }
@@ -48,6 +57,8 @@ public partial class MainWindow : Window
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        Vm.Notifier.SpokenMessageGenerated += OnAccessibilityMessageGenerated;
+        Vm.CommandManager.AccessibilityNotification += OnAccessibilityMessageGenerated;
         Vm.PreviewStateChanged += OnPreviewStateChanged;
         Vm.AudioPreviewStateChanged += OnAudioPreviewStateChanged;
         Vm.ToggleFullScreenRequested += (s, args) => ToggleFullScreen();
@@ -420,17 +431,48 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void OpenProject_Click(object sender, RoutedEventArgs e)
+    private void OnAccessibilityMessageGenerated(object? sender, string message)
     {
-        var ofd = new OpenFileDialog
-        {
-            Filter = "CutCraft Project (*.cutcraft;*.json)|*.cutcraft;*.json|All files (*.*)|*.*",
-            Title = "Open Video Project"
-        };
+        RaiseStatusLiveRegionChanged();
+    }
 
-        if (ofd.ShowDialog() == true)
+    private void RaiseStatusLiveRegionChanged()
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
         {
-            Vm.OpenProject(ofd.FileName);
+            try
+            {
+                var peer = UIElementAutomationPeer.FromElement(AccessibilityStatusTextBlock)
+                           ?? UIElementAutomationPeer.CreatePeerForElement(AccessibilityStatusTextBlock);
+                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }
+            catch { }
+        });
+    }
+
+    private async void OpenProject_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ofd = new OpenFileDialog
+            {
+                Filter = $"Projects & Media (*.cutcraft;*.json;*.mp4;*.mkv;*.mov;*.avi;*.mp3;*.wav;*.png;*.jpg)|*.cutcraft;*.json;*.mp4;*.mkv;*.mov;*.avi;*.wmv;*.webm;*.mp3;*.wav;*.m4a;*.aac;*.png;*.jpg;*.jpeg|CutCraft Project (*.cutcraft;*.json)|*.cutcraft;*.json|{MediaFormats.MediaImportFilter}",
+                Title = "Open Project or Import Media",
+                Multiselect = true
+            };
+
+            if (ofd.ShowDialog() == true)
+            {
+                foreach (var file in ofd.FileNames)
+                {
+                    await Vm.OpenFileOrProjectAsync(file);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError("Error in OpenProject_Click", ex);
+            Vm.Notifier.Announce($"Failed to open file: {ex.Message}");
         }
     }
 
@@ -461,19 +503,27 @@ public partial class MainWindow : Window
 
     private async void ImportMedia_Click(object sender, RoutedEventArgs e)
     {
-        var ofd = new OpenFileDialog
+        try
         {
-            Filter = MediaFormats.MediaImportFilter,
-            Title = "Import Media Assets (All Formats Supported)",
-            Multiselect = true
-        };
-
-        if (ofd.ShowDialog() == true)
-        {
-            foreach (var file in ofd.FileNames)
+            var ofd = new OpenFileDialog
             {
-                await Vm.ImportMediaAsync(file);
+                Filter = MediaFormats.MediaImportFilter,
+                Title = "Import Media Assets (All Formats Supported)",
+                Multiselect = true
+            };
+
+            if (ofd.ShowDialog() == true)
+            {
+                foreach (var file in ofd.FileNames)
+                {
+                    await Vm.ImportMediaAsync(file);
+                }
             }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError("Error in ImportMedia_Click", ex);
+            Vm.Notifier.Announce($"Failed to import media: {ex.Message}");
         }
     }
 
@@ -547,24 +597,13 @@ public partial class MainWindow : Window
             {
                 foreach (var file in files)
                 {
-                    if (MediaFormats.IsSupportedMedia(file))
+                    if (MediaFormats.IsAudioExtension(file) && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt)
                     {
-                        if (MediaFormats.IsAudioExtension(file) && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt)
-                        {
-                            await Vm.AddMusicAtPlayheadAsync(file);
-                        }
-                        else
-                        {
-                            await Vm.ImportMediaAsync(file);
-                        }
+                        await Vm.AddMusicAtPlayheadAsync(file);
                     }
-                    else if (file.EndsWith(".srt", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".vtt", StringComparison.OrdinalIgnoreCase))
+                    else
                     {
-                        Vm.ImportSubtitlesFile(file);
-                    }
-                    else if (file.EndsWith(".cutcraft", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Vm.OpenProject(file);
+                        await Vm.OpenFileOrProjectAsync(file);
                     }
                 }
             }
@@ -682,6 +721,10 @@ public partial class MainWindow : Window
                     OpenProject_Click(this, new RoutedEventArgs());
                     e.Handled = true;
                     return;
+                case Key.I:
+                    ImportMedia_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
                 case Key.S:
                     SaveProject_Click(this, new RoutedEventArgs());
                     e.Handled = true;
@@ -731,6 +774,11 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Space:
+                if (ShouldControlHandleSpaceKey(Keyboard.FocusedElement as DependencyObject) ||
+                    ShouldControlHandleSpaceKey(e.OriginalSource as DependencyObject))
+                {
+                    break;
+                }
                 Vm.TogglePlayPause();
                 e.Handled = true;
                 return;
@@ -802,5 +850,21 @@ public partial class MainWindow : Window
         }
 
         base.OnPreviewKeyDown(e);
+    }
+
+    private static bool ShouldControlHandleSpaceKey(DependencyObject? source)
+    {
+        var current = source;
+        while (current != null)
+        {
+            if (current is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem or ListBoxItem or TabItem or Slider)
+            {
+                return true;
+            }
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
     }
 }

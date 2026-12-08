@@ -52,4 +52,18 @@ public class TimelineAccessibilityNotifier
     {
         Announce($"Trimmed {edge} of '{clip.Name}'. New duration: {newDuration.TotalSeconds:F1} seconds.");
     }
+
+    public void AnnounceMediaImported(string fileName, TimeSpan duration)
+    {
+        var durationText = duration > TimeSpan.Zero
+            ? $"{duration.TotalSeconds:F1} seconds"
+            : "duration loading";
+        Announce($"Imported '{fileName}', {durationText}.");
+    }
+
+    public void AnnounceClipPlaced(string clipName, TimeSpan position, string trackName, double fps = 30.0)
+    {
+        var timecode = Timeline.TimelineEngine.FormatTimecode(position, fps);
+        Announce($"Placed '{clipName}' at {timecode} on {trackName}.");
+    }
 }
