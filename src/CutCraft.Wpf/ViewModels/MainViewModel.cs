@@ -7,11 +7,13 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CutCraft.Core.Accessibility;
 using CutCraft.Core.Commands;
+using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
 using CutCraft.Core.Serialization;
 using CutCraft.Core.Subtitles;
 using CutCraft.Core.Timeline;
 using CutCraft.Core.Updates;
+using CutCraft.Media;
 using CutCraft.Media.Analysis;
 using CutCraft.Media.Export;
 using CutCraft.Media.Proxy;
@@ -907,6 +909,36 @@ public partial class MainViewModel : ObservableObject
 
         var stateStr = enable ? "enabled" : "disabled";
         Notifier.Announce($"Automatic update check on startup is now {stateStr}.");
+    }
+
+    /// <summary>
+    /// Verifies that ffmpeg.exe and ffprobe.exe are available on startup.
+    /// Logs resolved paths or displays an accessible warning if missing.
+    /// </summary>
+    public string? CheckFFmpegOnStartup(FFmpegAvailabilityStatus? overrideStatus = null)
+    {
+        var status = overrideStatus ?? FFmpegToolLocator.CheckAvailability();
+        if (status.IsComplete)
+        {
+            CrashLogger.LogInfo($"FFmpeg tools located. ffmpeg='{status.FfmpegPath}', ffprobe='{status.FfprobePath}'");
+            return null;
+        }
+
+        var message = FFmpegToolLocator.BuildMissingToolsMessage(status);
+        CrashLogger.LogWarning($"FFmpeg tools not found at startup: {status.MissingToolsSummary}");
+
+        InstalledVersionDisplay = UpdateManager.CurrentVersionString;
+        LatestVersionDisplay = UpdateManager.CurrentVersionString;
+        UpdateNotificationTitle = "FFmpeg Not Found";
+        UpdateNotificationMessage = message;
+        UpdateActionButtonsVisibility = Visibility.Collapsed;
+        UpToDateOrErrorDismissVisibility = Visibility.Visible;
+        DownloadProgressVisibility = Visibility.Collapsed;
+        IsUpdateNotificationVisible = true;
+        UpdateNotificationVisibility = Visibility.Visible;
+
+        Notifier.Announce($"Warning: {status.MissingToolsSummary} not found. Export and proxy generation require FFmpeg. See startup instructions to install FFmpeg.");
+        return message;
     }
 
     /// <summary>

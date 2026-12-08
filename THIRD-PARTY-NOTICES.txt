@@ -1,0 +1,23 @@
+CutCraft Third-Party Software Notices
+====================================
+
+1. FFmpeg & FFprobe (ffmpeg.exe, ffprobe.exe)
+---------------------------------------------
+CutCraft release packages bundle standalone Windows x64 binaries of FFmpeg
+(`ffmpeg.exe`) and FFprobe (`ffprobe.exe`) from BtbN/FFmpeg-Builds:
+  https://github.com/BtbN/FFmpeg-Builds
+
+CutCraft invokes `ffmpeg.exe` and `ffprobe.exe` strictly as separate
+out-of-process command-line executables; it does not link against FFmpeg
+libraries in-process.
+
+License:
+  The bundled FFmpeg/FFprobe builds are compiled with GPLv3-licensed
+  components (such as libx264) and are redistributed under the terms of the
+  GNU General Public License version 3 (GPLv3). A full copy of the license
+  is included alongside the binaries in `FFMPEG-LICENSE.txt`.
+
+Corresponding Source Code:
+  FFmpeg upstream source code and build configuration scripts are available at:
+  - https://ffmpeg.org/download.html
+  - https://github.com/BtbN/FFmpeg-Builds

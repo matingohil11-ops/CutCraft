@@ -162,6 +162,18 @@ public partial class MainWindow : Window
             _isAudioElementPlaying = false;
         };
 
+        // Verify FFmpeg availability at startup so missing binaries never fail silently
+        var ffmpegWarning = Vm.CheckFFmpegOnStartup();
+        if (!string.IsNullOrWhiteSpace(ffmpegWarning))
+        {
+            MessageBox.Show(
+                this,
+                ffmpegWarning,
+                "CutCraft — FFmpeg Not Found",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
         // Check for updates on startup if enabled in settings
         _ = Vm.CheckStartupUpdatesAsync();
     }

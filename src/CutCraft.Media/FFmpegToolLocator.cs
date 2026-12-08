@@ -2,6 +2,29 @@ using System.IO;
 
 namespace CutCraft.Media;
 
+public sealed class FFmpegAvailabilityStatus
+{
+    public string? FfmpegPath { get; init; }
+    public string? FfprobePath { get; init; }
+    public bool HasFfmpeg => !string.IsNullOrWhiteSpace(FfmpegPath);
+    public bool HasFfprobe => !string.IsNullOrWhiteSpace(FfprobePath);
+    public bool IsComplete => HasFfmpeg && HasFfprobe;
+
+    public string MissingToolsSummary
+    {
+        get
+        {
+            if (!HasFfmpeg && !HasFfprobe)
+                return "ffmpeg.exe and ffprobe.exe";
+            if (!HasFfmpeg)
+                return "ffmpeg.exe";
+            if (!HasFfprobe)
+                return "ffprobe.exe";
+            return string.Empty;
+        }
+    }
+}
+
 public static class FFmpegToolLocator
 {
     public static string ResolveToolPath(string? configuredPath, string toolName)
@@ -12,39 +35,66 @@ public static class FFmpegToolLocator
             return configuredPath;
         }
 
+        return FindToolPath(configuredPath, toolName) ?? toolName;
+    }
+
+    public static string? FindToolPath(
+        string? configuredPath,
+        string toolName,
+        string? baseDirectory = null,
+        string? pathEnv = null,
+        IEnumerable<string>? additionalSearchDirs = null,
+        bool includeCommonDirs = true)
+    {
         var exeName = toolName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? toolName
             : $"{toolName}.exe";
 
-        var localCandidate = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, exeName);
-        if (File.Exists(localCandidate))
+        if (!string.IsNullOrWhiteSpace(configuredPath) &&
+            !string.Equals(configuredPath, toolName, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(configuredPath, exeName, StringComparison.OrdinalIgnoreCase))
         {
-            return localCandidate;
+            return File.Exists(configuredPath) ? configuredPath : null;
         }
 
-        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        var candidateDirs = new List<string>
         {
-            try
-            {
-                var fullPath = Path.Combine(dir.Trim(), exeName);
-                if (File.Exists(fullPath))
-                {
-                    return fullPath;
-                }
-            }
-            catch { }
-        }
-
-        var commonDirs = new[]
-        {
-            @"C:\ffmpeg\bin",
-            @"C:\Program Files\ffmpeg\bin",
-            @"C:\Program Files (x86)\ffmpeg\bin",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")
+            baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory
         };
 
-        foreach (var dir in commonDirs)
+        var resolvedPathEnv = pathEnv ?? Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in resolvedPathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = dir.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed))
+            {
+                candidateDirs.Add(trimmed);
+            }
+        }
+
+        if (additionalSearchDirs != null)
+        {
+            foreach (var dir in additionalSearchDirs)
+            {
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    candidateDirs.Add(dir.Trim());
+                }
+            }
+        }
+
+        if (includeCommonDirs)
+        {
+            candidateDirs.AddRange(new[]
+            {
+                @"C:\ffmpeg\bin",
+                @"C:\Program Files\ffmpeg\bin",
+                @"C:\Program Files (x86)\ffmpeg\bin",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")
+            });
+        }
+
+        foreach (var dir in candidateDirs)
         {
             try
             {
@@ -57,6 +107,41 @@ public static class FFmpegToolLocator
             catch { }
         }
 
-        return toolName;
+        return null;
+    }
+
+    public static FFmpegAvailabilityStatus CheckAvailability(
+        string? baseDirectory = null,
+        string? pathEnv = null,
+        IEnumerable<string>? additionalSearchDirs = null,
+        bool includeCommonDirs = true)
+    {
+        return new FFmpegAvailabilityStatus
+        {
+            FfmpegPath = FindToolPath(null, "ffmpeg", baseDirectory, pathEnv, additionalSearchDirs, includeCommonDirs),
+            FfprobePath = FindToolPath(null, "ffprobe", baseDirectory, pathEnv, additionalSearchDirs, includeCommonDirs)
+        };
+    }
+
+    public static string BuildMissingToolsMessage(FFmpegAvailabilityStatus status, string? appDirectory = null)
+    {
+        var missing = status.MissingToolsSummary;
+        if (string.IsNullOrEmpty(missing))
+        {
+            return string.Empty;
+        }
+
+        var targetDir = string.IsNullOrWhiteSpace(appDirectory)
+            ? AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            : appDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return $"CutCraft could not find {missing}.\n\n" +
+               "Without FFmpeg, video/audio/GIF export, proxy preview generation, and full media probing will not work.\n\n" +
+               "How to get FFmpeg:\n" +
+               "1. Re-download the official CutCraft release ZIP (it bundles ffmpeg.exe and ffprobe.exe next to CutCraft.exe), or\n" +
+               "2. Install FFmpeg via winget in PowerShell or Command Prompt:\n" +
+               "   winget install Gyan.FFmpeg\n" +
+               "3. Or download a Windows build from https://www.gyan.dev/ffmpeg/builds/ or https://github.com/BtbN/FFmpeg-Builds/releases, " +
+               $"extract ffmpeg.exe and ffprobe.exe into \"{targetDir}\" (or add them to your system PATH), and restart CutCraft.";
     }
 }
