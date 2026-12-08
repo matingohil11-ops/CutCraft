@@ -1,10 +1,10 @@
 {
-  "version": "1.1.6",
-  "name": "CutCraft v1.1.6 (Update Checker & Auto-Updater Fixes)",
-  "releaseDate": "2026-12-06T17:55:00Z",
-  "releaseNotes": "CutCraft v1.1.6:\n- Fixed update checker errors (distinguishes HTTP and manifest parse errors from network errors)\n- Safer update install (staged zip extraction handling nested directories and temp updater script)\n- Better update button (reopens update options or installs pending update instead of re-checking)",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.6/CutCraft-v1.1.6-win-x64.zip",
+  "version": "1.1.7",
+  "name": "CutCraft v1.1.7 (F1 Help Window)",
+  "releaseDate": "2026-12-08T10:00:00Z",
+  "releaseNotes": "CutCraft v1.1.7:\n- New Help window: press F1 anywhere (or Help menu > Help Topics) to open it\n- Lists every keyboard shortcut plus short how-to steps for importing media, splitting a clip, and exporting\n- Fully accessible with NVDA/JAWS: focus lands on the help text, Escape closes the window and returns focus to where you were",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.7/CutCraft-v1.1.7-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 179191531,
-  "sha256Checksum": "87CDF7FD3061354674362116531325456457731340DE9723218DAFCB85AE56E2"
+  "fileSizeBytes": 100073683,
+  "sha256Checksum": "165555843391783CD24A852405F0637169F5ACA4A93B2D5ACE630815715FC6E9"
 }

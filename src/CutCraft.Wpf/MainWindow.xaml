@@ -135,6 +135,9 @@
                                       AutomationProperties.Name="Check for Updates Now" />
                         </MenuItem>
                         <MenuItem Header="_Help" AutomationProperties.Name="Help Menu">
+                            <MenuItem Header="_Help Topics" InputGestureText="F1" Click="ShowHelp_Click"
+                                      AutomationProperties.Name="Open CutCraft Help (F1)" />
+                            <Separator />
                             <MenuItem Header="Check for _Updates..." Command="{Binding ManualCheckForUpdatesCommand}"
                                       AutomationProperties.Name="Check for CutCraft Updates" />
                             <MenuItem Header="Open _log folder" Command="{Binding OpenLogFolderCommand}"

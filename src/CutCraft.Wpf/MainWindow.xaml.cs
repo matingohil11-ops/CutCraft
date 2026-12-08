@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     private static readonly TimeSpan PlaybackDiagInterval = TimeSpan.FromSeconds(2);
 
     private bool _isFullScreen;
+    private HelpWindow? _helpWindow;
+    private IInputElement? _focusBeforeHelp;
     private WindowState _previousWindowState = WindowState.Normal;
     private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
     private ResizeMode _previousResizeMode = ResizeMode.CanResize;
@@ -871,6 +873,34 @@ public partial class MainWindow : Window
         Vm.Notifier.Announce("Full screen mode disabled.");
     }
 
+    private void ShowHelp_Click(object sender, RoutedEventArgs e) => ShowHelp();
+
+    private void ShowHelp()
+    {
+        if (_helpWindow != null)
+        {
+            _helpWindow.Activate();
+            return;
+        }
+
+        _focusBeforeHelp = Keyboard.FocusedElement;
+        Vm.Notifier.Announce("Help opened. Press Escape to close Help.");
+
+        var help = new HelpWindow { Owner = this };
+        _helpWindow = help;
+        help.Closed += (s, args) =>
+        {
+            _helpWindow = null;
+            Vm.Notifier.Announce("Help closed.");
+            if (_focusBeforeHelp != null)
+            {
+                Keyboard.Focus(_focusBeforeHelp);
+                _focusBeforeHelp = null;
+            }
+        };
+        help.Show();
+    }
+
     private void PreviewContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         PreviewContainer.Focus();
@@ -887,6 +917,14 @@ public partial class MainWindow : Window
         if (e.Key == Key.F11)
         {
             ToggleFullScreen();
+            e.Handled = true;
+            return;
+        }
+
+        // Global F1 Help shortcut - works anywhere across the entire application, including text fields
+        if (e.Key == Key.F1)
+        {
+            ShowHelp();
             e.Handled = true;
             return;
         }
