@@ -51,6 +51,26 @@ public static class CrashLogger
         WriteEntry("ERROR", fullMessage);
     }
 
+    public static string FormatMediaState(
+        string prefix,
+        bool hasAudio,
+        bool hasVideo,
+        double volume,
+        bool isMuted,
+        double balance,
+        double speedRatio,
+        TimeSpan? naturalDuration,
+        TimeSpan position,
+        string? sourcePath)
+    {
+        var durationText = naturalDuration.HasValue
+            ? naturalDuration.Value.ToString(@"hh\:mm\:ss\.ff")
+            : "unknown";
+        return $"{prefix}: HasAudio={hasAudio}, HasVideo={hasVideo}, " +
+               $"Volume={volume:F2}, IsMuted={isMuted}, Balance={balance:F2}, SpeedRatio={speedRatio:F2}, " +
+               $"NaturalDuration={durationText}, Position={position:hh\\:mm\\:ss\\.ff}, Source={sourcePath ?? "none"}";
+    }
+
     private static void WriteEntry(string level, string message)
     {
         try

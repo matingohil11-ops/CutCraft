@@ -106,27 +106,19 @@ public class AudioPreviewAndMuteTests
     [Fact]
     public void MainWindowAndViewModel_GuardSpeedRatioWrites_LogMediaOpenedAudio_AndWireMuteVolumeControls()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        string? repoRoot = null;
-        while (dir != null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "CutCraft.sln")))
-            {
-                repoRoot = dir.FullName;
-                break;
-            }
-            dir = dir.Parent;
-        }
-        Assert.NotNull(repoRoot);
+        var repoRoot = FindRepoRoot();
 
-        var codeBehind = File.ReadAllText(Path.Combine(repoRoot!, "src", "CutCraft.Wpf", "MainWindow.xaml.cs"));
-        var vm = File.ReadAllText(Path.Combine(repoRoot!, "src", "CutCraft.Wpf", "ViewModels", "MainViewModel.cs"));
-        var mainXaml = File.ReadAllText(Path.Combine(repoRoot!, "src", "CutCraft.Wpf", "MainWindow.xaml"));
-        var propsXaml = File.ReadAllText(Path.Combine(repoRoot!, "src", "CutCraft.Wpf", "Views", "ClipPropertiesPanel.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "MainWindow.xaml.cs"));
+        var vm = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "ViewModels", "MainViewModel.cs"));
+        var mainXaml = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "MainWindow.xaml"));
+        var propsXaml = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "Views", "ClipPropertiesPanel.xaml"));
 
         Assert.Contains("SyncMediaElementAudioAndSpeed", codeBehind);
         Assert.Contains("Math.Abs(element.SpeedRatio - clampedSpeed) > 0.001", codeBehind);
-        Assert.Contains("[Preview] MediaOpened: HasAudio=", codeBehind);
+        Assert.Contains("OpenManualMediaElement", codeBehind);
+        Assert.Contains("FormatMediaElementDiagnostics(\"[Preview] MediaOpened\"", codeBehind);
+        Assert.Contains("FormatMediaElementDiagnostics(\"[Preview] Playing\"", codeBehind);
+        Assert.Contains("SyncMediaPlaybackState", codeBehind);
 
         Assert.Contains("AnnounceVolumeChanged", vm);
         Assert.Contains("AnnounceMuteChanged", vm);
@@ -140,5 +132,70 @@ public class AudioPreviewAndMuteTests
         Assert.Contains("IncreaseMasterVolumeCommand", mainXaml);
         Assert.Contains("DecreaseMasterVolumeCommand", mainXaml);
         Assert.Contains("IsChecked=\"{Binding IsMuted}\"", propsXaml);
+    }
+
+    [Fact]
+    public void CrashLogger_FormatMediaState_IncludesAudioVolumeMuteBalanceAndDuration()
+    {
+        var line = CutCraft.Core.Diagnostics.CrashLogger.FormatMediaState(
+            "[Preview] MediaOpened",
+            hasAudio: true,
+            hasVideo: true,
+            volume: 0.75,
+            isMuted: false,
+            balance: 0.0,
+            speedRatio: 1.0,
+            naturalDuration: TimeSpan.FromSeconds(125.5),
+            position: TimeSpan.FromSeconds(3.25),
+            sourcePath: @"C:\Videos\clip.mp4");
+
+        Assert.Equal(
+            @"[Preview] MediaOpened: HasAudio=True, HasVideo=True, Volume=0.75, IsMuted=False, Balance=0.00, SpeedRatio=1.00, NaturalDuration=00:02:05.50, Position=00:00:03.25, Source=C:\Videos\clip.mp4",
+            line);
+
+        var unknownLine = CutCraft.Core.Diagnostics.CrashLogger.FormatMediaState(
+            "[Preview] Playing",
+            hasAudio: false,
+            hasVideo: true,
+            volume: 1.0,
+            isMuted: true,
+            balance: -0.5,
+            speedRatio: 1.5,
+            naturalDuration: null,
+            position: TimeSpan.Zero,
+            sourcePath: null);
+
+        Assert.Contains("NaturalDuration=unknown", unknownLine);
+        Assert.Contains("Balance=-0.50", unknownLine);
+        Assert.Contains("Source=none", unknownLine);
+    }
+
+    [Fact]
+    public void MainWindowCodeBehind_OpensManualMediaElementsWithPlayOrPause_AndLogsPlaybackDiagnostics()
+    {
+        var repoRoot = FindRepoRoot();
+        var codeBehind = File.ReadAllText(Path.Combine(repoRoot, "src", "CutCraft.Wpf", "MainWindow.xaml.cs"));
+
+        Assert.Contains("if (playImmediately)", codeBehind);
+        Assert.Contains("element.Play();", codeBehind);
+        Assert.Contains("element.Pause();", codeBehind);
+        Assert.Contains("PlaybackDiagInterval", codeBehind);
+        Assert.Contains("\"[AudioPreview] MediaOpened\"", codeBehind);
+        Assert.Contains("\"[AudioPreview] Playing\"", codeBehind);
+        Assert.Contains("CrashLogger.FormatMediaState(", codeBehind);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "CutCraft.sln")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate CutCraft.sln");
     }
 }

@@ -23,12 +23,16 @@ public partial class MainWindow : Window
     private bool _mediaOpened;
     private TimeSpan? _pendingSeekPosition;
     private DateTime _lastSeekTime = DateTime.MinValue;
+    private DateTime _lastVideoPlayDiagLogUtc = DateTime.MinValue;
 
     private string? _currentAudioSource;
     private bool _isAudioElementPlaying;
     private bool _audioOpened;
     private TimeSpan? _pendingAudioSeekPosition;
     private DateTime _lastAudioSeekTime = DateTime.MinValue;
+    private DateTime _lastAudioPlayDiagLogUtc = DateTime.MinValue;
+
+    private static readonly TimeSpan PlaybackDiagInterval = TimeSpan.FromSeconds(2);
 
     private bool _isFullScreen;
     private WindowState _previousWindowState = WindowState.Normal;
@@ -90,14 +94,15 @@ public partial class MainWindow : Window
                 try
                 {
                     ApplyActiveVideoAudioAndSpeed(forceApply: true);
-                    CrashLogger.LogInfo(
-                        $"[Preview] MediaOpened: HasAudio={VideoPreviewElement.HasAudio}, HasVideo={VideoPreviewElement.HasVideo}, " +
-                        $"Volume={VideoPreviewElement.Volume:F2}, IsMuted={VideoPreviewElement.IsMuted}, SpeedRatio={VideoPreviewElement.SpeedRatio:F2}, Source={_currentMediaSource}");
+                    CrashLogger.LogInfo(FormatMediaElementDiagnostics("[Preview] MediaOpened", VideoPreviewElement, _currentMediaSource));
                     VideoPreviewElement.Position = targetPos;
                     if (Vm.IsPlaying)
                     {
                         VideoPreviewElement.Play();
                         _isMediaElementPlaying = true;
+                        _lastSeekTime = DateTime.UtcNow;
+                        _lastVideoPlayDiagLogUtc = DateTime.UtcNow;
+                        CrashLogger.LogInfo(FormatMediaElementDiagnostics("[Preview] Playing", VideoPreviewElement, _currentMediaSource));
                     }
                     else
                     {
@@ -106,9 +111,13 @@ public partial class MainWindow : Window
                         // ScrubbingEnabled=False disables the internal scrub path; we drive position manually.
                         VideoPreviewElement.Position = targetPos;
                         _isMediaElementPlaying = false;
+                        _lastVideoPlayDiagLogUtc = DateTime.MinValue;
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    CrashLogger.LogWarning($"[Preview] MediaOpened handler error: {ex.Message}");
+                }
             }));
             _pendingSeekPosition = null;
         };
@@ -137,12 +146,19 @@ public partial class MainWindow : Window
                         if (!string.Equals(_currentMediaSource, proxyPath, StringComparison.OrdinalIgnoreCase))
                         {
                             _currentMediaSource = proxyPath;
-                            VideoPreviewElement.Source = new Uri(proxyPath, UriKind.Absolute);
+                            _mediaOpened = false;
+                            _isMediaElementPlaying = false;
+                            _pendingSeekPosition = Vm.ActiveVideoPosition;
+                            var (vol, muted) = ComputeActiveVideoAudio();
+                            OpenManualMediaElement(VideoPreviewElement, proxyPath, Vm.IsPlaying, vol, muted);
                         }
                         return;
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    CrashLogger.LogWarning($"[Preview] Proxy fallback error: {ex.Message}");
+                }
             }
 
             Vm.Notifier.Announce($"Media preview notice: {msg}");
@@ -162,19 +178,27 @@ public partial class MainWindow : Window
                     Vm.ActiveAudioIsMuted,
                     Vm.ActiveAudioSpeed,
                     forceApply: true);
+                CrashLogger.LogInfo(FormatMediaElementDiagnostics("[AudioPreview] MediaOpened", AudioPreviewElement, _currentAudioSource));
                 AudioPreviewElement.Position = targetPos;
                 if (Vm.IsPlaying)
                 {
                     AudioPreviewElement.Play();
                     _isAudioElementPlaying = true;
+                    _lastAudioSeekTime = DateTime.UtcNow;
+                    _lastAudioPlayDiagLogUtc = DateTime.UtcNow;
+                    CrashLogger.LogInfo(FormatMediaElementDiagnostics("[AudioPreview] Playing", AudioPreviewElement, _currentAudioSource));
                 }
                 else
                 {
                     AudioPreviewElement.Pause();
                     _isAudioElementPlaying = false;
+                    _lastAudioPlayDiagLogUtc = DateTime.MinValue;
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                CrashLogger.LogWarning($"[AudioPreview] MediaOpened handler error: {ex.Message}");
+            }
             _pendingAudioSeekPosition = null;
         };
 
@@ -182,6 +206,9 @@ public partial class MainWindow : Window
         {
             _audioOpened = false;
             _isAudioElementPlaying = false;
+            var audioMsg = args.ErrorException?.Message ?? "Unknown audio error";
+            var audioHr = args.ErrorException?.HResult ?? 0;
+            CrashLogger.LogWarning($"[AudioPreviewElement.MediaFailed] HRESULT=0x{audioHr:X8} | {audioMsg} | Source={_currentAudioSource}");
         };
 
         // Verify FFmpeg availability at startup so missing binaries never fail silently
@@ -265,13 +292,16 @@ public partial class MainWindow : Window
             _currentMediaSource = sourcePath;
             _mediaOpened = false;
             _isMediaElementPlaying = false;
+            _lastVideoPlayDiagLogUtc = DateTime.MinValue;
             _pendingSeekPosition = position;
             try
             {
-                VideoPreviewElement.Source = new Uri(sourcePath, UriKind.Absolute);
+                var (initVol, initMuted) = ComputeActiveVideoAudio();
+                OpenManualMediaElement(VideoPreviewElement, sourcePath, isPlaying, initVol, initMuted);
             }
             catch (Exception ex)
             {
+                CrashLogger.LogWarning($"[Preview] Failed to open video '{sourcePath}': {ex.Message}");
                 Vm.PreviewOverlayMessage = $"Failed to open video: {ex.Message}";
                 Vm.HasActiveVideo = false;
                 return;
@@ -287,67 +317,38 @@ public partial class MainWindow : Window
 
         ApplyActiveVideoAudioAndSpeed();
 
-        try
-        {
-            if (isPlaying)
-            {
-                if (!_isMediaElementPlaying)
-                {
-                    if ((VideoPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(50))
-                    {
-                        VideoPreviewElement.Position = position;
-                    }
-                    VideoPreviewElement.Play();
-                    _isMediaElementPlaying = true;
-                    _lastSeekTime = DateTime.UtcNow;
-                }
-                else
-                {
-                    // Avoid micro-seeking every 20ms which kills video rendering.
-                    // Only resync if significant drift (>1.2s) occurs after user jump.
-                    if (DateTime.UtcNow - _lastSeekTime > TimeSpan.FromMilliseconds(500))
-                    {
-                        var drift = (VideoPreviewElement.Position - position).Duration();
-                        if (drift > TimeSpan.FromMilliseconds(1200))
-                        {
-                            VideoPreviewElement.Position = position;
-                            _lastSeekTime = DateTime.UtcNow;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                if (_isMediaElementPlaying)
-                {
-                    VideoPreviewElement.Pause();
-                    _isMediaElementPlaying = false;
-                }
-                // ScrubbingEnabled=False (Win11 fix): manually set Position for frame-accurate seeking when paused.
-                if ((VideoPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
-                {
-                    VideoPreviewElement.Position = position;
-                }
-            }
-        }
-        catch { }
+        SyncMediaPlaybackState(
+            VideoPreviewElement,
+            "[Preview] Playing",
+            _currentMediaSource,
+            position,
+            isPlaying,
+            seekMarginMsWhenPlaying: 50,
+            ref _isMediaElementPlaying,
+            ref _lastSeekTime,
+            ref _lastVideoPlayDiagLogUtc);
+    }
+
+    private (double Volume, bool IsMuted) ComputeActiveVideoAudio()
+    {
+        var activeTrackAndClip = Vm.CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
+            .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
+            .FirstOrDefault(x => Vm.PlayheadPosition >= x.Clip.TimelineStart && Vm.PlayheadPosition < x.Clip.TimelineEnd);
+
+        return TimelineEngine.ComputePreviewAudio(
+            activeTrackAndClip.Clip,
+            activeTrackAndClip.Track,
+            Vm.CurrentProject.MasterVolume,
+            Vm.IsMasterMuted,
+            Vm.PlayheadPosition);
     }
 
     private void ApplyActiveVideoAudioAndSpeed(bool forceApply = false)
     {
         if (!_mediaOpened) return;
 
-        var activeTrackAndClip = Vm.CurrentProject.Tracks
-            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
-            .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
-            .FirstOrDefault(x => Vm.PlayheadPosition >= x.Clip.TimelineStart && Vm.PlayheadPosition < x.Clip.TimelineEnd);
-
-        var (targetVolume, targetMuted) = TimelineEngine.ComputePreviewAudio(
-            activeTrackAndClip.Clip,
-            activeTrackAndClip.Track,
-            Vm.CurrentProject.MasterVolume,
-            Vm.IsMasterMuted,
-            Vm.PlayheadPosition);
+        var (targetVolume, targetMuted) = ComputeActiveVideoAudio();
 
         SyncMediaElementAudioAndSpeed(
             VideoPreviewElement,
@@ -355,6 +356,115 @@ public partial class MainWindow : Window
             targetMuted,
             Vm.ActiveVideoSpeed,
             forceApply);
+    }
+
+    private static void OpenManualMediaElement(
+        MediaElement element,
+        string sourcePath,
+        bool playImmediately,
+        double initialVolume,
+        bool initialMuted)
+    {
+        element.IsMuted = initialMuted;
+        element.Volume = Math.Clamp(initialVolume, 0.0, 1.0);
+        element.Source = new Uri(sourcePath, UriKind.Absolute);
+        // With LoadedBehavior=Manual, MediaElement does not load the URI or raise MediaOpened until Play() or Pause() is called.
+        if (playImmediately)
+        {
+            element.Play();
+        }
+        else
+        {
+            element.Pause();
+        }
+    }
+
+    private static string FormatMediaElementDiagnostics(string prefix, MediaElement element, string? sourcePath)
+    {
+        TimeSpan? naturalDuration = element.NaturalDuration.HasTimeSpan
+            ? element.NaturalDuration.TimeSpan
+            : null;
+        return CrashLogger.FormatMediaState(
+            prefix,
+            element.HasAudio,
+            element.HasVideo,
+            element.Volume,
+            element.IsMuted,
+            element.Balance,
+            element.SpeedRatio,
+            naturalDuration,
+            element.Position,
+            sourcePath);
+    }
+
+    private static void SyncMediaPlaybackState(
+        MediaElement element,
+        string diagPrefix,
+        string? sourcePath,
+        TimeSpan position,
+        bool isPlaying,
+        double seekMarginMsWhenPlaying,
+        ref bool isElementPlaying,
+        ref DateTime lastSeekTime,
+        ref DateTime lastDiagLogUtc)
+    {
+        try
+        {
+            if (isPlaying)
+            {
+                if (!isElementPlaying)
+                {
+                    if (seekMarginMsWhenPlaying <= 0 ||
+                        (element.Position - position).Duration() > TimeSpan.FromMilliseconds(seekMarginMsWhenPlaying))
+                    {
+                        element.Position = position;
+                    }
+                    element.Play();
+                    isElementPlaying = true;
+                    lastSeekTime = DateTime.UtcNow;
+                    lastDiagLogUtc = DateTime.UtcNow;
+                    CrashLogger.LogInfo(FormatMediaElementDiagnostics(diagPrefix, element, sourcePath));
+                }
+                else
+                {
+                    // Avoid micro-seeking every 20ms which kills rendering and audio clock.
+                    // Only resync if significant drift (>1.2s) occurs after user jump.
+                    if (DateTime.UtcNow - lastSeekTime > TimeSpan.FromMilliseconds(500))
+                    {
+                        var drift = (element.Position - position).Duration();
+                        if (drift > TimeSpan.FromMilliseconds(1200))
+                        {
+                            element.Position = position;
+                            lastSeekTime = DateTime.UtcNow;
+                        }
+                    }
+
+                    if (DateTime.UtcNow - lastDiagLogUtc >= PlaybackDiagInterval)
+                    {
+                        lastDiagLogUtc = DateTime.UtcNow;
+                        CrashLogger.LogInfo(FormatMediaElementDiagnostics(diagPrefix, element, sourcePath));
+                    }
+                }
+            }
+            else
+            {
+                if (isElementPlaying)
+                {
+                    element.Pause();
+                    isElementPlaying = false;
+                }
+                lastDiagLogUtc = DateTime.MinValue;
+                // ScrubbingEnabled=False (Win11 fix): manually set Position for frame-accurate seeking when paused.
+                if ((element.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
+                {
+                    element.Position = position;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"{diagPrefix} playback sync error: {ex.Message}");
+        }
     }
 
     private static void SyncMediaElementAudioAndSpeed(
@@ -403,6 +513,7 @@ public partial class MainWindow : Window
                 _currentAudioSource = null;
                 _audioOpened = false;
                 _isAudioElementPlaying = false;
+                _lastAudioPlayDiagLogUtc = DateTime.MinValue;
             }
             return;
         }
@@ -412,13 +523,20 @@ public partial class MainWindow : Window
             _currentAudioSource = sourcePath;
             _audioOpened = false;
             _isAudioElementPlaying = false;
+            _lastAudioPlayDiagLogUtc = DateTime.MinValue;
             _pendingAudioSeekPosition = position;
             try
             {
-                AudioPreviewElement.Source = new Uri(sourcePath, UriKind.Absolute);
+                OpenManualMediaElement(
+                    AudioPreviewElement,
+                    sourcePath,
+                    isPlaying,
+                    Vm.ActiveAudioVolume,
+                    Vm.ActiveAudioIsMuted);
             }
-            catch
+            catch (Exception ex)
             {
+                CrashLogger.LogWarning($"[AudioPreview] Failed to open audio '{sourcePath}': {ex.Message}");
                 _currentAudioSource = null;
             }
             return;
@@ -437,41 +555,16 @@ public partial class MainWindow : Window
             Vm.ActiveAudioSpeed,
             forceApply: false);
 
-        try
-        {
-            if (isPlaying)
-            {
-                if (!_isAudioElementPlaying)
-                {
-                    AudioPreviewElement.Position = position;
-                    AudioPreviewElement.Play();
-                    _isAudioElementPlaying = true;
-                    _lastAudioSeekTime = DateTime.UtcNow;
-                }
-                else if (DateTime.UtcNow - _lastAudioSeekTime > TimeSpan.FromMilliseconds(500))
-                {
-                    var drift = (AudioPreviewElement.Position - position).Duration();
-                    if (drift > TimeSpan.FromMilliseconds(1200))
-                    {
-                        AudioPreviewElement.Position = position;
-                        _lastAudioSeekTime = DateTime.UtcNow;
-                    }
-                }
-            }
-            else
-            {
-                if (_isAudioElementPlaying)
-                {
-                    AudioPreviewElement.Pause();
-                    _isAudioElementPlaying = false;
-                }
-                if ((AudioPreviewElement.Position - position).Duration() > TimeSpan.FromMilliseconds(15))
-                {
-                    AudioPreviewElement.Position = position;
-                }
-            }
-        }
-        catch { }
+        SyncMediaPlaybackState(
+            AudioPreviewElement,
+            "[AudioPreview] Playing",
+            _currentAudioSource,
+            position,
+            isPlaying,
+            seekMarginMsWhenPlaying: 0,
+            ref _isAudioElementPlaying,
+            ref _lastAudioSeekTime,
+            ref _lastAudioPlayDiagLogUtc);
     }
 
     private async void OnAccessibilityMessageGenerated(object? sender, string message)
