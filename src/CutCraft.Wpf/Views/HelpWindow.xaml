@@ -3,14 +3,17 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:accessibility="clr-namespace:CutCraft.Core.Accessibility;assembly=CutCraft.Core"
         mc:Ignorable="d"
         Title="CutCraft Help" Height="520" Width="640"
         WindowStartupLocation="CenterOwner"
+        FocusManager.FocusedElement="{Binding ElementName=HelpList}"
         Background="{StaticResource BackgroundDark}"
         AutomationProperties.Name="CutCraft Help Window">
 
     <Grid Margin="16">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -19,19 +22,42 @@
         <!-- Header -->
         <TextBlock Grid.Row="0" Text="CutCraft Help" FontSize="18" FontWeight="Bold"
                    Foreground="{StaticResource TextLight}" Margin="0,0,0,4" />
-        <TextBlock Grid.Row="0" Text="Press Escape to close Help. Focus returns to where you were."
-                   Foreground="#AAAAAA" FontSize="12" Margin="0,26,0,12" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="Press Escape to close Help. Focus returns to where you were."
+                   Foreground="#AAAAAA" FontSize="12" Margin="0,0,0,8" TextWrapping="Wrap" />
 
-        <!-- Help content: a read-only, focusable text surface so NVDA/JAWS users
-             can read everything with the arrow keys. -->
-        <TextBox x:Name="HelpTextBox" Grid.Row="1"
-                 IsReadOnly="True" AcceptsReturn="True"
-                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+        <!-- Help content: a real ListBox so NVDA/JAWS users can navigate items one by one. -->
+        <ListBox x:Name="HelpList" Grid.Row="2"
                  Background="#2D2D30" Foreground="{StaticResource TextLight}"
-                 BorderBrush="{StaticResource BorderDark}" Padding="8"
-                 AutomationProperties.Name="Help content. Use the arrow keys to read all shortcuts and steps." />
+                 BorderBrush="{StaticResource BorderDark}" Padding="4"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 SelectionMode="Single"
+                 AutomationProperties.Name="Help topics and keyboard shortcuts"
+                 AutomationProperties.HelpText="Use Up and Down arrow keys to move through the help one item at a time. Page Up and Page Down move by screenful. Home and End jump to the first and last item. Press Escape to close this window.">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                    <Setter Property="Padding" Value="4,3" />
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{StaticResource TextLight}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Kind}" Value="{x:Static accessibility:HelpLineKind.Heading}">
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
-        <Button x:Name="CloseButton" Grid.Row="2" Content="Close (Escape)" IsCancel="True"
+        <Button x:Name="CloseButton" Grid.Row="3" Content="Close (Escape)" IsCancel="True"
                 HorizontalAlignment="Right" Margin="0,12,0,0" Padding="16,6"
                 Background="#333337" Foreground="{StaticResource TextLight}"
                 BorderBrush="{StaticResource BorderDark}"

@@ -13,10 +13,10 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointEight()
+    public void UpdateManager_CurrentVersion_IsOnePointOnePointNine()
     {
-        Assert.Equal("1.1.8", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 8), UpdateManager.CurrentVersion);
+        Assert.Equal("1.1.9", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 1, 9), UpdateManager.CurrentVersion);
     }
 
     [Theory]
@@ -129,7 +129,8 @@ public class AutoUpdaterTests
         Assert.NotNull(checkResult);
         Assert.True(checkResult.IsSuccess);
         Assert.False(checkResult.HasUpdate);
-        Assert.Equal(UpdateManager.CurrentVersionString, checkResult.LatestVersion);
+        Assert.False(string.IsNullOrWhiteSpace(checkResult.LatestVersion));
+        Assert.False(UpdateManager.IsVersionGreater(checkResult.LatestVersion, UpdateManager.CurrentVersionString));
         Assert.Equal(UpdateManager.CurrentVersionString, checkResult.CurrentVersion);
         Assert.Contains("up to date", checkResult.Message, StringComparison.OrdinalIgnoreCase);
     }

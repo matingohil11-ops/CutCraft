@@ -87,4 +87,30 @@ public class HelpContentTests
         Assert.Contains("Escape", text);
         Assert.Contains("NVDA", text);
     }
+
+    [Fact]
+    public void BuildLines_ProducesNonEmptyAccessibleRowsForAllSectionsAndShortcuts()
+    {
+        var lines = HelpContent.BuildLines();
+        Assert.NotEmpty(lines);
+        Assert.All(lines, line =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(line.Text));
+            Assert.False(string.IsNullOrWhiteSpace(line.AccessibleName));
+        });
+
+        var shortcutRows = lines.Where(l => l.Kind == HelpLineKind.Shortcut).ToList();
+        Assert.Equal(HelpContent.Shortcuts.Count, shortcutRows.Count);
+        for (int i = 0; i < HelpContent.Shortcuts.Count; i++)
+        {
+            Assert.StartsWith(HelpContent.Shortcuts[i].Keys, shortcutRows[i].Text);
+        }
+
+        var headingTexts = lines.Where(l => l.Kind == HelpLineKind.Heading).Select(l => l.Text).ToList();
+        foreach (var section in HelpContent.Sections)
+        {
+            Assert.Contains(section.Heading, headingTexts);
+        }
+        Assert.Contains("Keyboard Shortcuts", headingTexts);
+    }
 }

@@ -1,10 +1,10 @@
 {
-  "version": "1.1.8",
-  "name": "CutCraft v1.1.8 (Accessibility, Audio Playback & Bundled FFmpeg)",
-  "releaseDate": "2026-12-08T19:00:00Z",
-  "releaseNotes": "CutCraft v1.1.8:\n- Bundled FFmpeg and FFprobe with GPLv3 notices and startup availability check\n- Working screen reader announcements (NVDA, JAWS, Narrator) via UIA notifications\n- Added File > Import Media (Ctrl+I) and Ctrl+O media import routing\n- Fixed preview playback and audio output\n- Fixed auto-updater download timeouts with atomic temp downloads\n- Added auto-updater backup and automatic restore on failure\n- Added Help > Open log folder and TESTING.md tester guide",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.8/CutCraft-v1.1.8-win-x64.zip",
+  "version": "1.1.9",
+  "name": "CutCraft v1.1.9 (F1 Help Accessibility Fix)",
+  "releaseDate": "2026-12-10T00:00:00Z",
+  "releaseNotes": "CutCraft v1.1.9:\n- Fixed F1 Help window keyboard and screen reader accessibility by replacing the text box with a line-by-line navigable list\n- Fixed F1 Help window initial focus landing on the help content when opened\n- Fixed focus restoration back to the previous control when closing Help with Escape",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.9/CutCraft-v1.1.9-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 239640135,
-  "sha256Checksum": "0CE333E81E78760A4D3A67D8D599D3E7EFF5E32B1CD02287C8E2742AE1D943B4"
+  "fileSizeBytes": 319309486,
+  "sha256Checksum": "8F9C14BA079E33EF61C00EB9A10B90B1674FFE585C79D0EE7BB3DD855C9EC27B"
 }

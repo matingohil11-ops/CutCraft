@@ -892,6 +892,7 @@ public partial class MainWindow : Window
         {
             _helpWindow = null;
             Vm.Notifier.Announce("Help closed.");
+            Activate();
             if (_focusBeforeHelp != null)
             {
                 Keyboard.Focus(_focusBeforeHelp);

@@ -10,6 +10,11 @@ public sealed record HelpShortcut(string Keys, string Action);
 /// </summary>
 public sealed record HelpSection(string Heading, string Body);
 
+public enum HelpLineKind { Heading, Body, Shortcut }
+
+/// <summary>One navigable row in the Help window list.</summary>
+public sealed record HelpLine(HelpLineKind Kind, string Text, string AccessibleName);
+
 /// <summary>
 /// Static help content for the CutCraft Help window, opened with F1.
 /// Lives in Core so the content is testable without WPF and stays in sync
@@ -84,6 +89,33 @@ public static class HelpContent
         new HelpShortcut("Ctrl+E", "Export video, audio, or GIF"),
         new HelpShortcut("Ctrl+M", "Add music at the current position"),
     };
+
+    /// <summary>
+    /// Flattens the help content into one navigable row per line, in reading order:
+    /// each section heading, its body lines, then "Keyboard Shortcuts" and one row per shortcut.
+    /// </summary>
+    public static IReadOnlyList<HelpLine> BuildLines()
+    {
+        var lines = new List<HelpLine>();
+        foreach (var section in Sections)
+        {
+            lines.Add(new HelpLine(HelpLineKind.Heading, section.Heading, $"Section: {section.Heading}"));
+            foreach (var bodyLine in section.Body.Split('\n'))
+            {
+                var text = bodyLine.TrimEnd('\r');
+                if (!string.IsNullOrWhiteSpace(text))
+                    lines.Add(new HelpLine(HelpLineKind.Body, text, text));
+            }
+        }
+
+        lines.Add(new HelpLine(HelpLineKind.Heading, "Keyboard Shortcuts", "Section: Keyboard Shortcuts"));
+        foreach (var shortcut in Shortcuts)
+            lines.Add(new HelpLine(HelpLineKind.Shortcut,
+                $"{shortcut.Keys}: {shortcut.Action}",
+                $"Shortcut {shortcut.Keys}: {shortcut.Action}"));
+
+        return lines;
+    }
 
     /// <summary>
     /// Renders the full help text for a plain, screen-reader-friendly surface
