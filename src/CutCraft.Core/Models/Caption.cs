@@ -131,4 +131,6 @@ public class CaptionItem : ObservableObject
             StylePreset = StylePreset
         };
     }
+
+    public override string ToString() => Text ?? string.Empty;
 }

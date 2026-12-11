@@ -1,6 +1,10 @@
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
+using CutCraft.Core.Accessibility;
 using CutCraft.Core.Models;
 using CutCraft.Media.Export;
 using Microsoft.Win32;
@@ -11,11 +15,15 @@ public partial class ExportWindow : Window
 {
     private readonly Project _project;
     private readonly IMediaExporter _exporter = new FFmpegProcessExporter();
+    private readonly TimelineAccessibilityNotifier? _notifier;
+    private CancellationTokenSource? _exportCts;
+    private bool _isExporting;
 
-    public ExportWindow(Project project)
+    public ExportWindow(Project project, TimelineAccessibilityNotifier? notifier = null)
     {
         InitializeComponent();
         _project = project;
+        _notifier = notifier;
 
         var safeName = SanitizeFileName(project.Name);
         var defaultPath = Path.Combine(
@@ -97,11 +105,39 @@ public partial class ExportWindow : Window
 
     private async void StartExportButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isExporting) return;
+
         var outputPath = OutputPathTextBox.Text;
         if (string.IsNullOrWhiteSpace(outputPath))
         {
-            MessageBox.Show("Please choose a valid output destination file.", "Export", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Please choose a valid output destination file.", "Export", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
+        }
+
+        // Verify all media files exist before building the FFmpeg command
+        var missing = FFmpegFilterGraphBuilder.FindMissingMedia(_project);
+        if (missing.Count > 0)
+        {
+            var missingMessage = MissingMediaException.BuildMessage(missing);
+            StatusTextBlock.Text = "Export stopped: missing media files.";
+            _notifier?.Announce(missingMessage);
+
+            var relinkDialog = new RelinkMediaDialog(_project, _notifier)
+            {
+                Owner = this
+            };
+            var relinkConfirmed = relinkDialog.ShowDialog();
+            var remaining = FFmpegFilterGraphBuilder.FindMissingMedia(_project);
+            if (relinkConfirmed != true || remaining.Count > 0)
+            {
+                if (remaining.Count > 0)
+                {
+                    var stillMissingMsg = $"Export stopped. {remaining.Count} missing media file(s) remain.";
+                    StatusTextBlock.Text = stillMissingMsg;
+                    _notifier?.Announce(stillMissingMsg);
+                }
+                return;
+            }
         }
 
         var settings = new ExportSettings
@@ -146,8 +182,16 @@ public partial class ExportWindow : Window
                 break;
         }
 
+        _exportCts = new CancellationTokenSource();
+        _isExporting = true;
         StartExportButton.IsEnabled = false;
+        BrowseButton.IsEnabled = false;
+        PresetComboBox.IsEnabled = false;
+        CancelButton.Content = "Cancel Export";
+        AutomationProperties.SetName(CancelButton, "Cancel export");
+        ExportProgressBar.Value = 0;
         StatusTextBlock.Text = "Rendering & encoding video with FFmpeg...";
+        _notifier?.Announce($"Exporting to {Path.GetFileName(outputPath)}...");
 
         var progress = new Progress<double>(p =>
         {
@@ -155,24 +199,74 @@ public partial class ExportWindow : Window
             StatusTextBlock.Text = $"Exporting: {Math.Round(p * 100)}%";
         });
 
-        var result = await _exporter.ExportProjectAsync(_project, settings, progress);
+        try
+        {
+            var result = await _exporter.ExportProjectAsync(_project, settings, progress, _exportCts.Token);
 
-        StartExportButton.IsEnabled = true;
-        if (result.Success)
-        {
-            StatusTextBlock.Text = "Export completed successfully!";
-            MessageBox.Show($"Video export succeeded!\n\nFile saved to:\n{result.OutputFilePath}", "Export Complete", MessageBoxButton.OK, MessageBoxImage.Information);
-            Close();
+            if (result.WasCancelled)
+            {
+                ExportProgressBar.Value = 0;
+                StatusTextBlock.Text = "Export cancelled.";
+                _notifier?.Announce("Export cancelled.");
+            }
+            else if (result.Success)
+            {
+                StatusTextBlock.Text = "Export completed successfully!";
+                _notifier?.Announce($"Export completed successfully. Saved to {Path.GetFileName(result.OutputFilePath)}.");
+                MessageBox.Show(this, $"Video export succeeded!\n\nFile saved to:\n{result.OutputFilePath}", "Export Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                Close();
+            }
+            else
+            {
+                StatusTextBlock.Text = "Export encountered an error.";
+                _notifier?.Announce($"Export failed: {result.ErrorMessage}");
+                MessageBox.Show(this, $"Export failed:\n{result.ErrorMessage}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
-        else
+        finally
         {
-            StatusTextBlock.Text = "Export encountered an error.";
-            MessageBox.Show($"Export failed:\n{result.ErrorMessage}", "Export Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            _isExporting = false;
+            _exportCts.Dispose();
+            _exportCts = null;
+            StartExportButton.IsEnabled = true;
+            BrowseButton.IsEnabled = true;
+            PresetComboBox.IsEnabled = true;
+            CancelButton.IsEnabled = true;
+            CancelButton.Content = "Close";
+            AutomationProperties.SetName(CancelButton, "Close export window");
         }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isExporting && _exportCts != null)
+        {
+            CancelButton.IsEnabled = false;
+            StatusTextBlock.Text = "Cancelling export...";
+            _exportCts.Cancel();
+            return;
+        }
+
         Close();
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CancelButton_Click(this, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_isExporting && _exportCts != null && !_exportCts.IsCancellationRequested)
+        {
+            _exportCts.Cancel();
+        }
+        base.OnClosing(e);
     }
 }

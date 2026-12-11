@@ -34,6 +34,7 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             Type = DetectTypeByExtension(filePath)
         };
 
+        bool needsFallback = false;
         try
         {
             var psi = new ProcessStartInfo
@@ -47,25 +48,34 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             };
 
             using var process = Process.Start(psi);
-            if (process == null) return asset;
-
-            var stdout = await process.StandardOutput.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct);
-
-            if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
+            if (process == null)
             {
-                ParseFfprobeJson(stdout, asset);
+                needsFallback = true;
             }
+            else
+            {
+                var stdout = await process.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
+                await process.WaitForExitAsync(ct).ConfigureAwait(false);
+
+                if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
+                {
+                    ParseFfprobeJson(stdout, asset);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch
         {
-            // If ffprobe is not installed or fails, try pure C# media metadata fallback parser
-            TryReadMediaMetadataFallback(filePath, asset);
+            // If ffprobe is not installed or fails, try pure C# media metadata fallback parser off the UI thread
+            needsFallback = true;
         }
 
-        if (asset.Duration == TimeSpan.Zero)
+        if (needsFallback || asset.Duration == TimeSpan.Zero)
         {
-            TryReadMediaMetadataFallback(filePath, asset);
+            await Task.Run(() => TryReadMediaMetadataFallback(filePath, asset), ct).ConfigureAwait(false);
         }
 
         return asset;

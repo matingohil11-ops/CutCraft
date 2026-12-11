@@ -30,6 +30,10 @@ public partial class MainViewModel : ObservableObject
     private readonly UpdateManager _updateManager = new();
 
     public IProxyMediaService ProxyMediaService => _proxyService;
+    public AutosaveService AutosaveService { get; } = new();
+
+    public Func<string, CutCraft.Wpf.Views.SaveChangesDecision>? ConfirmSaveChangesCallback { get; set; }
+    public Func<string?>? RequestSaveFilePathCallback { get; set; }
 
     private readonly DispatcherTimer _playbackTimer;
     private readonly Stopwatch _playbackStopwatch = new();
@@ -37,6 +41,9 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private Project _currentProject = Project.CreateDefault("My First Video");
+
+    [ObservableProperty]
+    private string? _currentProjectFilePath;
 
     [ObservableProperty]
     private TimeSpan _playheadPosition = TimeSpan.Zero;
@@ -85,6 +92,16 @@ public partial class MainViewModel : ObservableObject
 
     private void SelectedClip_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(Clip.Name) or nameof(Clip.Speed) or nameof(Clip.Volume) or nameof(Clip.IsMuted)
+            or nameof(Clip.AudioFadeIn) or nameof(Clip.AudioFadeOut) or nameof(Clip.PanZoom)
+            or nameof(Clip.Scale) or nameof(Clip.PositionX) or nameof(Clip.PositionY)
+            or nameof(Clip.Rotation) or nameof(Clip.FlipHorizontal) or nameof(Clip.FlipVertical)
+            or nameof(Clip.TransitionIn) or nameof(Clip.TransitionOut) or nameof(Clip.InPoint)
+            or nameof(Clip.OutPoint) or nameof(Clip.TimelineStart))
+        {
+            CurrentProject.IsDirty = true;
+        }
+
         if (e.PropertyName is nameof(Clip.TimelineDuration) or nameof(Clip.TimelineEnd) or nameof(Clip.TimelineStart) or nameof(Clip.Speed))
         {
             RefreshProjectTimelineState();
@@ -484,6 +501,15 @@ public partial class MainViewModel : ObservableObject
         Notifier = new TimelineAccessibilityNotifier();
         Notifier.SpokenMessageGenerated += (s, msg) => AccessibilityStatus = msg;
         CommandManager.AccessibilityNotification += (s, msg) => AccessibilityStatus = msg;
+        CommandManager.CommandExecuted += (_, e) =>
+        {
+            if (e.Command.CanUndo)
+            {
+                CurrentProject.IsDirty = true;
+            }
+        };
+        CommandManager.UndoPerformed += (_, _) => CurrentProject.IsDirty = true;
+        CommandManager.RedoPerformed += (_, _) => CurrentProject.IsDirty = true;
 
         SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
 
@@ -862,6 +888,7 @@ public partial class MainViewModel : ObservableObject
     {
         var updated = Math.Clamp(Math.Round((CurrentProject.MasterVolume + delta) * 100.0) / 100.0, 0.0, 1.0);
         CurrentProject.MasterVolume = updated;
+        CurrentProject.IsDirty = true;
         if (delta > 0 && IsMasterMuted)
         {
             IsMasterMuted = false;
@@ -1339,11 +1366,97 @@ public partial class MainViewModel : ObservableObject
         UpdatePlaybackState(IsPlaying);
     }
 
+    /// <summary>
+    /// Prompts to save unsaved changes when the current project is dirty.
+    /// Returns true if the caller may proceed, or false if the user cancelled.
+    /// </summary>
+    public bool TryConfirmUnsavedChanges()
+    {
+        if (!CurrentProject.IsDirty || ConfirmSaveChangesCallback == null)
+        {
+            return true;
+        }
+
+        Notifier.Announce("Save changes? Choose Save, Don't save, or Cancel.");
+        var decision = ConfirmSaveChangesCallback(CurrentProject.Name);
+        switch (decision)
+        {
+            case CutCraft.Wpf.Views.SaveChangesDecision.Save:
+                var targetPath = CurrentProjectFilePath;
+                if (string.IsNullOrWhiteSpace(targetPath))
+                {
+                    targetPath = RequestSaveFilePathCallback?.Invoke();
+                    if (string.IsNullOrWhiteSpace(targetPath))
+                    {
+                        Notifier.Announce("Action cancelled.");
+                        return false;
+                    }
+                }
+                SaveProject(targetPath);
+                return !CurrentProject.IsDirty;
+
+            case CutCraft.Wpf.Views.SaveChangesDecision.DontSave:
+                return true;
+
+            case CutCraft.Wpf.Views.SaveChangesDecision.Cancel:
+            default:
+                Notifier.Announce("Action cancelled.");
+                return false;
+        }
+    }
+
+    public void TryAutosaveIfDirty()
+    {
+        if (!CurrentProject.IsDirty)
+        {
+            return;
+        }
+
+        try
+        {
+            AutosaveService.SaveAutosave(CurrentProject, CurrentProjectFilePath);
+            Notifier.Announce("Autosaved recovery copy.");
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"Autosave failed: {ex.Message}");
+        }
+    }
+
+    public void RestoreAutosave(AutosaveRecoveryInfo info)
+    {
+        if (IsPlaying) PausePlayback();
+        CurrentProject = info.Project;
+        CurrentProject.IsDirty = true;
+        CurrentProjectFilePath = info.Metadata.OriginalFilePath;
+        CommandManager.Clear();
+        PlayheadPosition = TimeSpan.Zero;
+        CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
+        OnPropertyChanged(nameof(PlayheadSeconds));
+        SelectedClip = null;
+        SelectedCaption = null;
+        SelectedOverlay = null;
+        SelectedAsset = CurrentProject.MediaLibrary.FirstOrDefault();
+        SubtitleValidationSummary = "";
+        SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
+        CurrentProject.NotifyDurationChanged();
+        UpdatePlaybackState(false);
+        Notifier.Announce($"Restored autosaved project '{CurrentProject.Name}'.");
+    }
+
     [RelayCommand]
     public void NewProject()
     {
+        if (!TryConfirmUnsavedChanges())
+        {
+            return;
+        }
+
         if (IsPlaying) PausePlayback();
         CurrentProject = Project.CreateDefault("New Video Project");
+        CurrentProject.IsDirty = false;
+        CurrentProjectFilePath = null;
+        AutosaveService.DiscardAutosave();
         CommandManager.Clear();
         PlayheadPosition = TimeSpan.Zero;
         CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
@@ -1362,10 +1475,18 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void OpenProject(string filePath)
     {
+        if (!TryConfirmUnsavedChanges())
+        {
+            return;
+        }
+
         try
         {
             if (IsPlaying) PausePlayback();
             CurrentProject = ProjectSerializer.LoadFromFile(filePath);
+            CurrentProject.IsDirty = false;
+            CurrentProjectFilePath = filePath;
+            AutosaveService.DiscardAutosave();
             CommandManager.Clear();
             PlayheadPosition = TimeSpan.Zero;
             CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
@@ -1414,6 +1535,9 @@ public partial class MainViewModel : ObservableObject
         try
         {
             ProjectSerializer.SaveToFile(CurrentProject, filePath);
+            CurrentProjectFilePath = filePath;
+            CurrentProject.IsDirty = false;
+            AutosaveService.DiscardAutosave();
             Notifier.Announce($"Saved project to {Path.GetFileName(filePath)}");
         }
         catch (Exception ex)
@@ -1431,6 +1555,7 @@ public partial class MainViewModel : ObservableObject
             Notifier.Announce($"Importing {Path.GetFileName(filePath)}...");
             var asset = await _mediaAnalyzer.AnalyzeAssetAsync(filePath);
             CurrentProject.MediaLibrary.Add(asset);
+            CurrentProject.IsDirty = true;
             SelectedAsset = asset;
 
             var targetTrack = asset.Type == AssetType.Audio
@@ -2003,14 +2128,10 @@ public partial class MainViewModel : ObservableObject
                 ? SrtSubtitleService.LoadVttFile(filePath)
                 : SrtSubtitleService.LoadSrtFile(filePath);
 
-            CurrentProject.Captions.Clear();
-            foreach (var item in items)
-            {
-                CurrentProject.Captions.Add(item);
-            }
+            var cmd = new ReplaceCaptionsCommand(CurrentProject, items, Path.GetFileName(filePath));
+            CommandManager.Execute(cmd);
             SelectedCaption = CurrentProject.Captions.FirstOrDefault();
             RefreshProjectTimelineState();
-            Notifier.Announce($"Imported {items.Count} subtitles from {Path.GetFileName(filePath)}");
         }
         catch (Exception ex)
         {
@@ -2310,6 +2431,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public async Task ExportVideoAsync(ExportSettings settings)
     {
+        await ExportVideoAsync(settings, CancellationToken.None);
+    }
+
+    public async Task ExportVideoAsync(ExportSettings settings, CancellationToken ct)
+    {
         if (IsPlaying) PausePlayback();
 
         IsExporting = true;
@@ -2317,10 +2443,14 @@ public partial class MainViewModel : ObservableObject
         Notifier.Announce($"Exporting video to {Path.GetFileName(settings.OutputPath)}...");
 
         var progress = new Progress<double>(p => ExportProgress = p);
-        var result = await _mediaExporter.ExportProjectAsync(CurrentProject, settings, progress);
+        var result = await _mediaExporter.ExportProjectAsync(CurrentProject, settings, progress, ct);
 
         IsExporting = false;
-        if (result.Success)
+        if (result.WasCancelled)
+        {
+            Notifier.Announce("Export cancelled.");
+        }
+        else if (result.Success)
         {
             Notifier.Announce($"Export completed successfully! File saved to {result.OutputFilePath}");
         }

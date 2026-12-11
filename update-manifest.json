@@ -1,10 +1,10 @@
 {
-  "version": "1.1.9",
-  "name": "CutCraft v1.1.9 (F1 Help Accessibility Fix)",
-  "releaseDate": "2026-12-10T00:00:00Z",
-  "releaseNotes": "CutCraft v1.1.9:\n- Fixed F1 Help window keyboard and screen reader accessibility by replacing the text box with a line-by-line navigable list\n- Fixed F1 Help window initial focus landing on the help content when opened\n- Fixed focus restoration back to the previous control when closing Help with Escape",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.9/CutCraft-v1.1.9-win-x64.zip",
+  "version": "1.1.10",
+  "name": "CutCraft v1.1.10 (Save Safety, Missing Media Relink & List Navigation)",
+  "releaseDate": "2026-12-11T18:00:00Z",
+  "releaseNotes": "CutCraft v1.1.10:\n- Your work is now protected: CutCraft asks whether to save your changes before starting a new project, opening another project, or closing the app, and choosing Cancel keeps your project open\n- Automatic backup every 2 minutes: if CutCraft closes unexpectedly, it offers to restore your unsaved backup the next time you open the app\n- Safer project saving: saving writes to a temporary file first and keeps a .bak backup of your previous save\n- No more missing clips in exported videos: CutCraft checks that every clip's media file exists before exporting, tells you which clips and files are missing, and opens a Relink dialog where you can pick a folder to reconnect them\n- Cancellable export: you can now cancel an export while it is running; CutCraft stops immediately, removes the unfinished file, and announces \"Export cancelled\"\n- Quotation marks in titles and captions no longer break video export\n- List navigation and typing to jump to items work again in the Media Library, Captions, and Titles lists without triggering timeline shortcuts, while Ctrl shortcuts still work outside text boxes\n- Smoother and quieter editing: importing media stays responsive, importing subtitles over existing captions can be undone, holding an arrow key no longer floods you with rapid beeps, damaged preview cache files are automatically rebuilt, and log files rotate at 1 MB",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.10/CutCraft-v1.1.10-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 319309486,
-  "sha256Checksum": "8F9C14BA079E33EF61C00EB9A10B90B1674FFE585C79D0EE7BB3DD855C9EC27B"
+  "fileSizeBytes": 319351063,
+  "sha256Checksum": "D7CAC0367344FE9013FD7255FE92A33F49FADE483620D43C0847A00BD3CDA9AD"
 }

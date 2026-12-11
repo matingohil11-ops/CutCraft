@@ -19,14 +19,10 @@
     </Window.DataContext>
 
     <Window.InputBindings>
-        <!-- Accessible Keyboard Shortcuts (Modifier-based; single-key shortcuts are handled in OnPreviewKeyDown with TextBox guards) -->
-        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewProjectCommand}" />
-        <KeyBinding Key="Z" Modifiers="Ctrl" Command="{Binding UndoCommand}" />
-        <KeyBinding Key="Y" Modifiers="Ctrl" Command="{Binding RedoCommand}" />
+        <!-- Accessible Keyboard Shortcuts (Ctrl shortcuts are handled in OnPreviewKeyDown outside text fields; Alt/Shift shortcuts below) -->
         <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding SelectPreviousClipCommand}" />
         <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding SelectNextClipCommand}" />
         <KeyBinding Key="M" Modifiers="Alt" Command="{Binding JumpToNextMarkerCommand}" />
-        <KeyBinding Key="R" Modifiers="Ctrl" Command="{Binding RotateSelectedClipCommand}" />
         <KeyBinding Key="R" Modifiers="Alt" Command="{Binding ToggleRippleEditModeCommand}" />
         <KeyBinding Key="Delete" Modifiers="Shift" Command="{Binding RippleDeleteSelectedClipCommand}" />
         <KeyBinding Key="G" Modifiers="Alt" Command="{Binding CloseGapAtPlayheadCommand}" />
@@ -55,6 +51,8 @@
                             <MenuItem Header="_Import Media..." InputGestureText="Ctrl+I" Click="ImportMedia_Click"
                                       AutomationProperties.Name="Import Media (Ctrl+I)" />
                             <MenuItem Header="_Save Project" InputGestureText="Ctrl+S" Click="SaveProject_Click" />
+                            <MenuItem Header="Save Project _As..." Click="SaveProjectAs_Click"
+                                      AutomationProperties.Name="Save Project As" />
                             <Separator />
                             <MenuItem Header="_Export MP4..." InputGestureText="Ctrl+E" Click="Export_Click" />
                         </MenuItem>
@@ -251,8 +249,14 @@
                         </Grid.RowDefinitions>
 
                         <ListBox Grid.Row="0" ItemsSource="{Binding CurrentProject.MediaLibrary}" SelectedItem="{Binding SelectedAsset}"
+                                 IsTextSearchEnabled="True" TextSearch.TextPath="Name"
                                  Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
                                  AutomationProperties.Name="Media Library Assets List">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" Margin="4">
@@ -321,8 +325,14 @@
 
                         <!-- Captions List -->
                         <ListBox Grid.Row="1" ItemsSource="{Binding CurrentProject.Captions}" SelectedItem="{Binding SelectedCaption}"
+                                 IsTextSearchEnabled="True" TextSearch.TextPath="Text"
                                  Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
                                  AutomationProperties.Name="Project Captions List">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <Border BorderBrush="#333333" BorderThickness="0,0,0,1" Padding="4">
@@ -438,8 +448,14 @@
 
                         <!-- Overlays List -->
                         <ListBox Grid.Row="1" ItemsSource="{Binding CurrentProject.Overlays}" SelectedItem="{Binding SelectedOverlay}"
+                                 IsTextSearchEnabled="True" TextSearch.TextPath="Text"
                                  Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
                                  AutomationProperties.Name="Project Text Overlays List">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <Border BorderBrush="#333333" BorderThickness="0,0,0,1" Padding="4">

@@ -20,4 +20,6 @@ public class MediaAsset
     public bool HasAudio { get; set; } = true;
     public long FileSizeBytes { get; set; }
     public string? ThumbnailPath { get; set; }
+
+    public override string ToString() => Name ?? string.Empty;
 }

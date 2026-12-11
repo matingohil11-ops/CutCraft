@@ -43,16 +43,27 @@ public partial class MainWindow : Window
     private readonly HashSet<string> _proxyAttemptedPaths = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _lastDialogClosedUtc = DateTime.MinValue;
     private int _announcementSequence;
+    private System.Windows.Threading.DispatcherTimer? _autosaveTimer;
 
     public MainWindow()
     {
         InitializeComponent();
         Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
         Closed += MainWindow_Closed;
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && !vm.TryConfirmUnsavedChanges())
+        {
+            e.Cancel = true;
+        }
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
+        _autosaveTimer?.Stop();
         if (DataContext is MainViewModel vm)
         {
             vm.Notifier.SpokenMessageGenerated -= OnAccessibilityMessageGenerated;
@@ -61,6 +72,7 @@ public partial class MainWindow : Window
             {
                 vm.PausePlayback();
             }
+            vm.AutosaveService.EndSessionCleanly();
         }
         try { VideoPreviewElement.Stop(); VideoPreviewElement.Source = null; } catch { }
         try { AudioPreviewElement.Stop(); AudioPreviewElement.Source = null; } catch { }
@@ -70,6 +82,8 @@ public partial class MainWindow : Window
     {
         Vm.Notifier.SpokenMessageGenerated += OnAccessibilityMessageGenerated;
         Vm.CommandManager.AccessibilityNotification += OnAccessibilityMessageGenerated;
+        Vm.ConfirmSaveChangesCallback = PromptSaveChanges;
+        Vm.RequestSaveFilePathCallback = PromptSaveFilePath;
         Vm.PreviewStateChanged += OnPreviewStateChanged;
         Vm.AudioPreviewStateChanged += OnAudioPreviewStateChanged;
         Vm.ToggleFullScreenRequested += (s, args) => ToggleFullScreen();
@@ -227,6 +241,54 @@ public partial class MainWindow : Window
 
         // Check for updates on startup if enabled in settings
         _ = Vm.CheckStartupUpdatesAsync();
+
+        // Offer autosave recovery if the previous session did not close cleanly
+        var recovery = Vm.AutosaveService.CheckForRecoverableAutosave();
+        if (recovery != null)
+        {
+            Vm.Notifier.Announce($"Unsaved project recovery available for '{recovery.Metadata.ProjectName}'.");
+            var recoveryDialog = new AutosaveRecoveryDialog(recovery) { Owner = this };
+            var restoreConfirmed = recoveryDialog.ShowDialog();
+            _lastDialogClosedUtc = DateTime.UtcNow;
+            if (restoreConfirmed == true && recoveryDialog.ShouldRestore)
+            {
+                Vm.RestoreAutosave(recovery);
+            }
+            else
+            {
+                Vm.AutosaveService.DiscardAutosave();
+                Vm.Notifier.Announce("Previous autosave discarded.");
+            }
+        }
+
+        Vm.AutosaveService.StartSession();
+        _autosaveTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMinutes(2)
+        };
+        _autosaveTimer.Tick += (_, _) => Vm.TryAutosaveIfDirty();
+        _autosaveTimer.Start();
+    }
+
+    private SaveChangesDecision PromptSaveChanges(string projectName)
+    {
+        var dialog = new SaveChangesDialog(projectName) { Owner = this };
+        dialog.ShowDialog();
+        _lastDialogClosedUtc = DateTime.UtcNow;
+        return dialog.Decision;
+    }
+
+    private string? PromptSaveFilePath()
+    {
+        var sfd = new SaveFileDialog
+        {
+            Filter = "CutCraft Project (*.cutcraft)|*.cutcraft|JSON Project (*.json)|*.json",
+            Title = "Save Video Project",
+            FileName = $"{Vm.CurrentProject.Name}.cutcraft",
+            DefaultExt = ".cutcraft"
+        };
+
+        return ShowTrackedFileDialog(sfd) == true ? sfd.FileName : null;
     }
 
     private void OnPreviewStateChanged(string? sourcePath, TimeSpan position, bool isPlaying)
@@ -656,6 +718,17 @@ public partial class MainWindow : Window
 
     private void SaveProject_Click(object sender, RoutedEventArgs e)
     {
+        if (!string.IsNullOrWhiteSpace(Vm.CurrentProjectFilePath))
+        {
+            Vm.SaveProject(Vm.CurrentProjectFilePath);
+            return;
+        }
+
+        SaveProjectAs_Click(sender, e);
+    }
+
+    private void SaveProjectAs_Click(object sender, RoutedEventArgs e)
+    {
         var sfd = new SaveFileDialog
         {
             Filter = "CutCraft Project (*.cutcraft)|*.cutcraft|JSON Project (*.json)|*.json",
@@ -672,7 +745,7 @@ public partial class MainWindow : Window
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
-        var exportWindow = new ExportWindow(Vm.CurrentProject)
+        var exportWindow = new ExportWindow(Vm.CurrentProject, Vm.Notifier)
         {
             Owner = this
         };
@@ -930,11 +1003,28 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Global File menu Ctrl shortcuts
+        // Allow text fields to receive all typing, navigation, and Ctrl editing shortcuts without interception
+        if (IsFocusedElementMatching(e.OriginalSource, c => c is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox))
+        {
+            if (e.Key == Key.Escape && _isFullScreen)
+            {
+                ExitFullScreen();
+                e.Handled = true;
+                return;
+            }
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
+        // Global Ctrl shortcuts (work everywhere except while a text field has focus)
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
             switch (e.Key)
             {
+                case Key.N:
+                    Vm.NewProject();
+                    e.Handled = true;
+                    return;
                 case Key.O:
                     OpenProject_Click(this, new RoutedEventArgs());
                     e.Handled = true;
@@ -955,6 +1045,18 @@ public partial class MainWindow : Window
                     AddMusicAtPlayhead_Click(this, new RoutedEventArgs());
                     e.Handled = true;
                     return;
+                case Key.Z:
+                    Vm.Undo();
+                    e.Handled = true;
+                    return;
+                case Key.Y:
+                    Vm.Redo();
+                    e.Handled = true;
+                    return;
+                case Key.R:
+                    Vm.RotateSelectedClip();
+                    e.Handled = true;
+                    return;
                 case Key.Space:
                     Vm.TogglePlayPause();
                     e.Handled = true;
@@ -962,22 +1064,14 @@ public partial class MainWindow : Window
             }
         }
 
-        // Allow text fields to receive Space and typing keystrokes without interception
-        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase ||
-            Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)
-        {
-            if (e.Key == Key.Escape && _isFullScreen)
-            {
-                ExitFullScreen();
-                e.Handled = true;
-                return;
-            }
-            base.OnPreviewKeyDown(e);
-            return;
-        }
-
         if (e.Key == Key.Escape)
         {
+            if (IsFocusedElementMatching(e.OriginalSource, c => c is ComboBox cb && cb.IsDropDownOpen))
+            {
+                base.OnPreviewKeyDown(e);
+                return;
+            }
+
             if (Vm.IsUpdateNotificationVisible)
             {
                 Vm.CloseUpdateNotification();
@@ -993,22 +1087,28 @@ public partial class MainWindow : Window
             }
         }
 
+        // Let Selector/ItemsControl controls (ListBox, ListView, ComboBox, Menu, etc.) handle arrow navigation, Space/Enter, and type-ahead
+        if (IsFocusedElementMatching(e.OriginalSource, IsListOrSelectionControl))
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
+        // Let any control that handles the key itself (ButtonBase, Slider, TabItem, Hyperlink, ScrollViewer) process it
+        if (ControlHandlesKey(e.OriginalSource, e.Key))
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Space:
-                if (IsFocusedElementMatching(e.OriginalSource, c => c is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem))
-                {
-                    break;
-                }
                 Vm.TogglePlayPause();
                 e.Handled = true;
                 return;
 
             case Key.Return when Keyboard.Modifiers == ModifierKeys.None:
-                if (IsFocusedElementMatching(e.OriginalSource, c => c is System.Windows.Controls.Primitives.ButtonBase or MenuItem or ComboBox or ComboBoxItem or ListBoxItem or TabItem or System.Windows.Documents.Hyperlink))
-                {
-                    break;
-                }
                 Vm.TogglePlayPause();
                 e.Handled = true;
                 return;
@@ -1080,6 +1180,43 @@ public partial class MainWindow : Window
         }
 
         base.OnPreviewKeyDown(e);
+    }
+
+    private static bool IsListOrSelectionControl(DependencyObject element)
+    {
+        return element is ListBox
+            or ListView
+            or ComboBox
+            or ListBoxItem
+            or ComboBoxItem
+            or System.Windows.Controls.Primitives.MenuBase
+            or MenuItem
+            or TabItem
+            || (element is System.Windows.Controls.Primitives.Selector && element is not TabControl)
+            || (element is ItemsControl ic && ic is not TabControl && ic.Focusable);
+    }
+
+    private static bool ControlHandlesKey(object? originalSource, Key key)
+    {
+        if (key is Key.Space or Key.Return)
+        {
+            return IsFocusedElementMatching(originalSource, c =>
+                c is System.Windows.Controls.Primitives.ButtonBase
+                or System.Windows.Documents.Hyperlink
+                or MenuItem
+                or TabItem);
+        }
+
+        if (key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
+        {
+            return IsFocusedElementMatching(originalSource, c =>
+                c is System.Windows.Controls.Primitives.RangeBase
+                or System.Windows.Controls.Primitives.ScrollBar
+                or TabItem)
+                || Keyboard.FocusedElement is ScrollViewer;
+        }
+
+        return false;
     }
 
     private static bool IsFocusedElementMatching(object? originalSource, Func<DependencyObject, bool> predicate)

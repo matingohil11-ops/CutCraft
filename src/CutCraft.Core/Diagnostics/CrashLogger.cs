@@ -10,6 +10,9 @@ public static class CrashLogger
         "Logs");
 
     private static readonly string LogFilePath = Path.Combine(LogDirectory, $"cutcraft_{DateTime.UtcNow:yyyyMMdd}.log");
+    private static readonly object WriteLock = new();
+
+    public const long MaxLogFileBytes = 1024L * 1024L;
 
     public static string LogDirectoryPath => LogDirectory;
 
@@ -73,10 +76,34 @@ public static class CrashLogger
 
     private static void WriteEntry(string level, string message)
     {
+        WriteEntryToFile(LogFilePath, level, message, MaxLogFileBytes);
+    }
+
+    public static void WriteEntryToFile(string logFilePath, string level, string message, long maxBytes = MaxLogFileBytes)
+    {
         try
         {
-            var line = $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}";
-            File.AppendAllLines(LogFilePath, new[] { line });
+            var line = $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}{Environment.NewLine}";
+            lock (WriteLock)
+            {
+                var dir = Path.GetDirectoryName(logFilePath);
+                if (!string.IsNullOrWhiteSpace(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                if (maxBytes > 0 && File.Exists(logFilePath))
+                {
+                    var info = new FileInfo(logFilePath);
+                    if (info.Length >= maxBytes)
+                    {
+                        var rotatedPath = logFilePath + ".1";
+                        File.Move(logFilePath, rotatedPath, overwrite: true);
+                    }
+                }
+
+                File.AppendAllText(logFilePath, line);
+            }
         }
         catch { }
     }

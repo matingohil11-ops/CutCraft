@@ -137,7 +137,7 @@
 
             <!-- Visual Filters Summary -->
             <TextBlock Text="Applied Effects" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,4,0,4" />
-            <ListBox ItemsSource="{Binding Effects}" Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}" Height="90"
+            <ListBox ItemsSource="{Binding Effects}" IsTextSearchEnabled="True" TextSearch.TextPath="Type" Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}" Height="90"
                      AutomationProperties.Name="Applied clip effects list">
                 <ListBox.ItemTemplate>
                     <DataTemplate>

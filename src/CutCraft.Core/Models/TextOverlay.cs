@@ -134,6 +134,8 @@ public class TextOverlay : ObservableObject
             BoxPadding = BoxPadding
         };
     }
+
+    public override string ToString() => Text ?? string.Empty;
 }
 
 public static class TitleCardPresets

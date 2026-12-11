@@ -47,7 +47,7 @@ public partial class App : Application
         {
             CrashLogger.LogError("Dispatcher unhandled exception caught", args.Exception);
             MessageBox.Show(
-                $"CutCraft encountered an unexpected issue:\n\n{args.Exception.Message}\n\nThe application will attempt to keep your project safe.",
+                $"CutCraft encountered an unexpected issue:\n\n{args.Exception.Message}",
                 "CutCraft Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);

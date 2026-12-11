@@ -35,14 +35,47 @@ public static class ProjectSerializer
 
     public static void SaveToFile(Project project, string filePath)
     {
-        var directory = Path.GetDirectoryName(filePath);
+        var fullPath = Path.GetFullPath(filePath);
+        var directory = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
         {
             Directory.CreateDirectory(directory);
         }
 
         var json = Serialize(project);
-        File.WriteAllText(filePath, json);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var tempPath = fullPath + ".tmp";
+        var backupPath = fullPath + ".bak";
+
+        try
+        {
+            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(fullPath))
+            {
+                File.Replace(tempPath, fullPath, backupPath, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tempPath, fullPath);
+            }
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+            catch { }
+            throw;
+        }
     }
 
     public static Project LoadFromFile(string filePath)

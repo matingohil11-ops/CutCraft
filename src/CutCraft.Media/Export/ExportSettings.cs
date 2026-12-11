@@ -60,6 +60,7 @@ public class ExportSettings
 public class ExportResult
 {
     public bool Success { get; set; }
+    public bool WasCancelled { get; set; }
     public string OutputFilePath { get; set; } = string.Empty;
     public TimeSpan Duration { get; set; }
     public long FileSizeBytes { get; set; }

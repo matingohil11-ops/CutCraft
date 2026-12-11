@@ -1,0 +1,47 @@
+<Window x:Class="CutCraft.Wpf.Views.SaveChangesDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Save changes?"
+        Height="210" Width="460"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{StaticResource BackgroundDark}"
+        AutomationProperties.Name="Save changes prompt">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" VerticalAlignment="Center">
+            <TextBlock Text="Save changes?" FontSize="17" FontWeight="Bold"
+                       Foreground="{StaticResource TextLight}" Margin="0,0,0,8" />
+            <TextBlock x:Name="PromptMessageText"
+                       Text="Do you want to save your changes before continuing?"
+                       Foreground="#DDDDDD" FontSize="13" TextWrapping="Wrap"
+                       AutomationProperties.Name="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="SaveButton" Content="_Save" Width="95" Padding="8,6" Margin="0,0,8,0"
+                    IsDefault="True"
+                    Background="#2E8B57" Foreground="{StaticResource TextLight}" FontWeight="SemiBold"
+                    BorderBrush="{StaticResource BorderDark}"
+                    Click="SaveButton_Click"
+                    AutomationProperties.Name="Save" />
+            <Button x:Name="DontSaveButton" Content="_Don't save" Width="105" Padding="8,6" Margin="0,0,8,0"
+                    Background="#333337" Foreground="{StaticResource TextLight}"
+                    BorderBrush="{StaticResource BorderDark}"
+                    Click="DontSaveButton_Click"
+                    AutomationProperties.Name="Don't save" />
+            <Button x:Name="CancelButton" Content="_Cancel" Width="95" Padding="8,6"
+                    IsCancel="True"
+                    Background="#333337" Foreground="{StaticResource TextLight}"
+                    BorderBrush="{StaticResource BorderDark}"
+                    Click="CancelButton_Click"
+                    AutomationProperties.Name="Cancel" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -1,0 +1,41 @@
+<Window x:Class="CutCraft.Wpf.Views.AutosaveRecoveryDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Restore unsaved project?"
+        Height="225" Width="490"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{StaticResource BackgroundDark}"
+        AutomationProperties.Name="Restore autosaved project prompt">
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" VerticalAlignment="Center">
+            <TextBlock Text="Restore unsaved project?" FontSize="17" FontWeight="Bold"
+                       Foreground="{StaticResource TextLight}" Margin="0,0,0,8" />
+            <TextBlock x:Name="RecoveryMessageText"
+                       Foreground="#DDDDDD" FontSize="13" TextWrapping="Wrap"
+                       AutomationProperties.Name="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button x:Name="RestoreButton" Content="_Restore Autosave" Width="135" Padding="8,6" Margin="0,0,8,0"
+                    IsDefault="True"
+                    Background="#2E8B57" Foreground="{StaticResource TextLight}" FontWeight="SemiBold"
+                    BorderBrush="{StaticResource BorderDark}"
+                    Click="RestoreButton_Click"
+                    AutomationProperties.Name="Restore autosaved project" />
+            <Button x:Name="DiscardButton" Content="_Discard" Width="105" Padding="8,6"
+                    IsCancel="True"
+                    Background="#333337" Foreground="{StaticResource TextLight}"
+                    BorderBrush="{StaticResource BorderDark}"
+                    Click="DiscardButton_Click"
+                    AutomationProperties.Name="Discard autosave" />
+        </StackPanel>
+    </Grid>
+</Window>

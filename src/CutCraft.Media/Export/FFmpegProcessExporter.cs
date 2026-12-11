@@ -37,7 +37,26 @@ public class FFmpegProcessExporter : IMediaExporter
             OutputFilePath = settings.OutputPath
         };
 
-        var commandArgs = _builder.BuildExportCommand(project, settings);
+        if (ct.IsCancellationRequested)
+        {
+            result.Success = false;
+            result.WasCancelled = true;
+            result.ErrorMessage = "Export cancelled.";
+            return result;
+        }
+
+        FFmpegCommandArgs commandArgs;
+        try
+        {
+            commandArgs = _builder.BuildExportCommand(project, settings);
+        }
+        catch (MissingMediaException ex)
+        {
+            result.Success = false;
+            result.ErrorMessage = ex.Message;
+            return result;
+        }
+
         var totalDuration = project.Duration;
         if (totalDuration <= TimeSpan.Zero)
         {
@@ -94,7 +113,14 @@ public class FFmpegProcessExporter : IMediaExporter
             await process.WaitForExitAsync(ct);
             process.WaitForExit(); // Flush async stderr reads
 
-            if (process.ExitCode == 0 && File.Exists(settings.OutputPath))
+            if (ct.IsCancellationRequested)
+            {
+                KillAndCleanUp(process, settings.OutputPath);
+                result.Success = false;
+                result.WasCancelled = true;
+                result.ErrorMessage = "Export cancelled.";
+            }
+            else if (process.ExitCode == 0 && File.Exists(settings.OutputPath))
             {
                 result.Success = true;
                 result.Duration = totalDuration;
@@ -111,12 +137,10 @@ public class FFmpegProcessExporter : IMediaExporter
         }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited)
-            {
-                process.Kill(true);
-            }
+            KillAndCleanUp(process, settings.OutputPath);
             result.Success = false;
-            result.ErrorMessage = "Export was canceled by user.";
+            result.WasCancelled = true;
+            result.ErrorMessage = "Export cancelled.";
         }
         catch (Win32Exception)
         {
@@ -133,5 +157,41 @@ public class FFmpegProcessExporter : IMediaExporter
         }
 
         return result;
+    }
+
+    private static void KillAndCleanUp(Process process, string outputPath)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(5000);
+            }
+        }
+        catch { }
+
+        TryDeletePartialOutput(outputPath);
+    }
+
+    public static void TryDeletePartialOutput(string? outputPath)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath)) return;
+
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                if (File.Exists(outputPath))
+                {
+                    File.Delete(outputPath);
+                }
+                return;
+            }
+            catch
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 }

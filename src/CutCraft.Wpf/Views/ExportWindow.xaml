@@ -61,10 +61,11 @@
 
         <!-- Buttons -->
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button x:Name="CancelButton" Content="Close" Width="90" Padding="6" Margin="0,0,8,0"
+            <Button x:Name="CancelButton" Content="Close" Width="110" Padding="6" Margin="0,0,8,0"
                     Background="#333337" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
                     Click="CancelButton_Click" AutomationProperties.Name="Close export window" />
             <Button x:Name="StartExportButton" Content="Start Export" Width="120" Padding="6"
+                    IsDefault="True"
                     Background="#2E8B57" Foreground="{StaticResource TextLight}" FontWeight="Bold"
                     Click="StartExportButton_Click" AutomationProperties.Name="Start video export process" />
         </StackPanel>

@@ -6,11 +6,20 @@ namespace CutCraft.Core.Models;
 
 public class Project : ObservableObject
 {
+    private bool _isDirty;
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Untitled Project";
     public int SchemaVersion { get; set; } = 1;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedAt { get; set; } = DateTime.UtcNow;
+
+    [JsonIgnore]
+    public bool IsDirty
+    {
+        get => _isDirty;
+        set => SetProperty(ref _isDirty, value);
+    }
 
     // Video canvas properties
     public int CanvasWidth { get; set; } = 1920;

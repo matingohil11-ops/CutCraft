@@ -16,8 +16,30 @@ public class FFmpegCommandArgs
 
 public class FFmpegFilterGraphBuilder
 {
+    public static IReadOnlyList<MissingMediaClip> FindMissingMedia(Project project)
+    {
+        var missing = new List<MissingMediaClip>();
+        foreach (var track in project.Tracks)
+        {
+            foreach (var clip in track.Clips)
+            {
+                if (string.IsNullOrWhiteSpace(clip.AssetPath) || !File.Exists(clip.AssetPath))
+                {
+                    missing.Add(new MissingMediaClip(track.Name, clip.Name, clip.AssetPath ?? string.Empty));
+                }
+            }
+        }
+        return missing;
+    }
+
     public FFmpegCommandArgs BuildExportCommand(Project project, ExportSettings settings)
     {
+        var missingMedia = FindMissingMedia(project);
+        if (missingMedia.Count > 0)
+        {
+            throw new MissingMediaException(missingMedia);
+        }
+
         var (width, height) = settings.GetDimensions();
         var fps = settings.FrameRate > 0 ? settings.FrameRate : project.FrameRate;
         if (fps <= 0) fps = 30.0;
@@ -61,17 +83,11 @@ public class FFmpegFilterGraphBuilder
         if (baseVideoTrack != null)
         {
             var orderedClips = baseVideoTrack.Clips.OrderBy(c => c.TimelineStart).ToList();
-            bool hasUnmutedAudioSourceClip = includeAudio && orderedClips.Any(c =>
-                !string.IsNullOrEmpty(c.AssetPath) &&
-                File.Exists(c.AssetPath) &&
-                ClipHasAudioStream(c));
+            bool hasUnmutedAudioSourceClip = includeAudio && orderedClips.Any(c => ClipHasAudioStream(c));
 
             for (int i = 0; i < orderedClips.Count; i++)
             {
                 var clip = orderedClips[i];
-                if (string.IsNullOrEmpty(clip.AssetPath) || !File.Exists(clip.AssetPath))
-                    continue;
-
                 bool clipHasAudio = includeAudio && ClipHasAudioStream(clip);
                 if (!includeVideo && !clipHasAudio && !hasUnmutedAudioSourceClip)
                     continue;
@@ -159,7 +175,7 @@ public class FFmpegFilterGraphBuilder
         string currentBaseVideoOut = "v_base_out";
         var xfadeDurations = new List<double>();
         var orderedBaseForTransitions = baseVideoTrack != null
-            ? baseVideoTrack.Clips.Where(c => !string.IsNullOrEmpty(c.AssetPath) && File.Exists(c.AssetPath)).OrderBy(c => c.TimelineStart).ToList()
+            ? baseVideoTrack.Clips.OrderBy(c => c.TimelineStart).ToList()
             : new List<Clip>();
         bool hasXfade = orderedBaseForTransitions.Skip(1).Any(c => c.TransitionIn != null && c.TransitionIn.Type != TransitionType.None);
 
@@ -232,7 +248,6 @@ public class FFmpegFilterGraphBuilder
             {
                 foreach (var clip in ovTrack.Clips.OrderBy(c => c.TimelineStart))
                 {
-                    if (string.IsNullOrEmpty(clip.AssetPath) || !File.Exists(clip.AssetPath)) continue;
                     int ovInput = GetInputIndex(clip.AssetPath);
 
                     string ovPrepared = $"v_ov_prep_{overlayIdx}";
@@ -452,39 +467,41 @@ public class FFmpegFilterGraphBuilder
             {
                 foreach (var clip in aTrack.Clips.OrderBy(c => c.TimelineStart))
                 {
-                    if (string.IsNullOrEmpty(clip.AssetPath) || !File.Exists(clip.AssetPath) || clip.IsMuted) continue;
-                    int aInIdx = GetInputIndex(clip.AssetPath);
-                    string mLabel = $"a_music_{musicSegIndex++}";
-
-                    double inSec = clip.InPoint.TotalSeconds;
-                    double outSec = clip.OutPoint.TotalSeconds;
-                    double speed = Math.Max(0.1, clip.Speed);
-                    double delayMs = clip.TimelineStart.TotalMilliseconds;
-
-                    var aFilters = new List<string>();
-                    aFilters.Add($"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
-                    aFilters.Add("asetpts=PTS-STARTPTS");
-                    ApplyAudioTempoFilters(speed, aFilters);
-                    if (delayMs > 0)
+                    if (!clip.IsMuted)
                     {
-                        aFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
-                    }
-                    var effectiveVol = clip.Volume * aTrack.Volume;
-                    if (Math.Abs(effectiveVol - 1.0) > 0.01)
-                    {
-                        aFilters.Add($"volume={effectiveVol.ToString("F2", CultureInfo.InvariantCulture)}");
-                    }
+                        int aInIdx = GetInputIndex(clip.AssetPath);
+                        string mLabel = $"a_music_{musicSegIndex++}";
 
-                    // Phase 8: Apply audio fade in / fade out to music track
-                    ApplyClipAudioFadeFilters(clip, aFilters);
+                        double inSec = clip.InPoint.TotalSeconds;
+                        double outSec = clip.OutPoint.TotalSeconds;
+                        double speed = Math.Max(0.1, clip.Speed);
+                        double delayMs = clip.TimelineStart.TotalMilliseconds;
 
-                    foreach (var effect in clip.Effects)
-                    {
-                        ApplyAudioEffectFilter(effect, aFilters, clip);
+                        var aFilters = new List<string>();
+                        aFilters.Add($"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
+                        aFilters.Add("asetpts=PTS-STARTPTS");
+                        ApplyAudioTempoFilters(speed, aFilters);
+                        if (delayMs > 0)
+                        {
+                            aFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
+                        }
+                        var effectiveVol = clip.Volume * aTrack.Volume;
+                        if (Math.Abs(effectiveVol - 1.0) > 0.01)
+                        {
+                            aFilters.Add($"volume={effectiveVol.ToString("F2", CultureInfo.InvariantCulture)}");
+                        }
+
+                        // Phase 8: Apply audio fade in / fade out to music track
+                        ApplyClipAudioFadeFilters(clip, aFilters);
+
+                        foreach (var effect in clip.Effects)
+                        {
+                            ApplyAudioEffectFilter(effect, aFilters, clip);
+                        }
+
+                        filterGraph.Append($"[{aInIdx}:a]{string.Join(",", aFilters)}[{mLabel}];\n");
+                        musicAudioLabels.Add($"[{mLabel}]");
                     }
-
-                    filterGraph.Append($"[{aInIdx}:a]{string.Join(",", aFilters)}[{mLabel}];\n");
-                    musicAudioLabels.Add($"[{mLabel}]");
                 }
             }
 
@@ -736,12 +753,13 @@ public class FFmpegFilterGraphBuilder
         }
     }
 
-    private static string EscapeDrawText(string? text)
+    public static string EscapeDrawText(string? text)
     {
         if (string.IsNullOrEmpty(text)) return string.Empty;
         return text
             .Replace("\r", string.Empty)
             .Replace("\\", "\\\\")
+            .Replace("\"", "\\\"")
             .Replace("'", "\\'")
             .Replace(":", "\\:")
             .Replace("%", "\\%");

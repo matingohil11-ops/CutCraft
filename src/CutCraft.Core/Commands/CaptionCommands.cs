@@ -237,3 +237,43 @@ public class MergeCaptionsCommand : ICommand
         SrtSubtitleService.RenumberCaptions(_project.Captions);
     }
 }
+
+public class ReplaceCaptionsCommand : ICommand
+{
+    private readonly Project _project;
+    private readonly List<CaptionItem> _previousCaptions;
+    private readonly List<CaptionItem> _newCaptions;
+    private readonly string _sourceName;
+
+    public string Description => $"Import {_newCaptions.Count} subtitles from '{_sourceName}'";
+    public string AccessibilityAnnouncement => $"Imported {_newCaptions.Count} subtitles from {_sourceName}";
+    public bool CanUndo => true;
+
+    public ReplaceCaptionsCommand(Project project, IEnumerable<CaptionItem> newCaptions, string sourceName)
+    {
+        _project = project;
+        _previousCaptions = project.Captions.ToList();
+        _newCaptions = newCaptions.ToList();
+        _sourceName = sourceName;
+    }
+
+    public void Execute()
+    {
+        _project.Captions.Clear();
+        foreach (var item in _newCaptions)
+        {
+            _project.Captions.Add(item);
+        }
+        SrtSubtitleService.RenumberCaptions(_project.Captions);
+    }
+
+    public void Unexecute()
+    {
+        _project.Captions.Clear();
+        foreach (var item in _previousCaptions)
+        {
+            _project.Captions.Add(item);
+        }
+        SrtSubtitleService.RenumberCaptions(_project.Captions);
+    }
+}

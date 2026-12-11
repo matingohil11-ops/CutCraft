@@ -7,6 +7,24 @@ public class Program
 {
     public static int Main(string[] args)
     {
+        if (args.Length >= 2 && args[0] == "-y" && Array.Exists(args, a => a.Contains("__cutcraft_mock_ffmpeg__", StringComparison.Ordinal)))
+        {
+            var outPath = args[^1];
+            var outDir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
+            {
+                Directory.CreateDirectory(outDir);
+            }
+            using (var fs = new FileStream(outPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+            using (var writer = new StreamWriter(fs))
+            {
+                writer.WriteLine("partial-video-data");
+                writer.Flush();
+                Thread.Sleep(30_000);
+            }
+            return 0;
+        }
+
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine("========================================");
         Console.WriteLine("  CutCraft In-Process Test Runner (.NET 10)");
