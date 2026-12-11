@@ -5,6 +5,6 @@
   "releaseNotes": "CutCraft v1.1.11:\n- Master volume now matches the export: lowering or muting the master volume applies to your exported video and audio just like the preview\n- The music track now has its own level: adjust or mute the selected audio track from the timeline track header, the Audio menu, or the keyboard (Alt+Up, Alt+Down, Ctrl+Shift+M), with full undo support\n- Clip, track, and master volume changes all announce their current level in plain percentages",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.11/CutCraft-v1.1.11-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 319373145,
-  "sha256Checksum": "15A26BB67E50C1D4411EDB1E5AB5F9600D12A5D2318F65CA0FF25B5281713650"
+  "fileSizeBytes": 239744142,
+  "sha256Checksum": "21B9C2F6505E2B4C3020D469FA957DF159411E2E519F5F6D7B880ACBBA4DED65"
 }
