@@ -61,7 +61,7 @@ public class FFmpegFilterGraphBuilder
 
         bool ClipHasAudioStream(Clip clip)
         {
-            if (clip.Type == AssetType.Image || clip.IsMuted) return false;
+            if (project.IsMasterMuted || clip.Type == AssetType.Image || clip.IsMuted) return false;
             var asset = project.MediaLibrary.FirstOrDefault(a =>
                 (!string.IsNullOrEmpty(clip.AssetId) && a.Id == clip.AssetId) ||
                 string.Equals(a.FilePath, clip.AssetPath, StringComparison.OrdinalIgnoreCase));
@@ -463,49 +463,53 @@ public class FFmpegFilterGraphBuilder
             // Music / Voiceover tracks
             int musicSegIndex = 0;
             var musicAudioLabels = new List<string>();
-            foreach (var aTrack in audioTracks)
+            if (!project.IsMasterMuted)
             {
-                foreach (var clip in aTrack.Clips.OrderBy(c => c.TimelineStart))
+                foreach (var aTrack in audioTracks)
                 {
-                    if (!clip.IsMuted)
+                    foreach (var clip in aTrack.Clips.OrderBy(c => c.TimelineStart))
                     {
-                        int aInIdx = GetInputIndex(clip.AssetPath);
-                        string mLabel = $"a_music_{musicSegIndex++}";
-
-                        double inSec = clip.InPoint.TotalSeconds;
-                        double outSec = clip.OutPoint.TotalSeconds;
-                        double speed = Math.Max(0.1, clip.Speed);
-                        double delayMs = clip.TimelineStart.TotalMilliseconds;
-
-                        var aFilters = new List<string>();
-                        aFilters.Add($"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
-                        aFilters.Add("asetpts=PTS-STARTPTS");
-                        ApplyAudioTempoFilters(speed, aFilters);
-                        if (delayMs > 0)
+                        if (!clip.IsMuted)
                         {
-                            aFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
-                        }
-                        var effectiveVol = clip.Volume * aTrack.Volume;
-                        if (Math.Abs(effectiveVol - 1.0) > 0.01)
-                        {
-                            aFilters.Add($"volume={effectiveVol.ToString("F2", CultureInfo.InvariantCulture)}");
-                        }
+                            int aInIdx = GetInputIndex(clip.AssetPath);
+                            string mLabel = $"a_music_{musicSegIndex++}";
 
-                        // Phase 8: Apply audio fade in / fade out to music track
-                        ApplyClipAudioFadeFilters(clip, aFilters);
+                            double inSec = clip.InPoint.TotalSeconds;
+                            double outSec = clip.OutPoint.TotalSeconds;
+                            double speed = Math.Max(0.1, clip.Speed);
+                            double delayMs = clip.TimelineStart.TotalMilliseconds;
 
-                        foreach (var effect in clip.Effects)
-                        {
-                            ApplyAudioEffectFilter(effect, aFilters, clip);
+                            var aFilters = new List<string>();
+                            aFilters.Add($"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
+                            aFilters.Add("asetpts=PTS-STARTPTS");
+                            ApplyAudioTempoFilters(speed, aFilters);
+                            if (delayMs > 0)
+                            {
+                                aFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
+                            }
+                            var effectiveVol = clip.Volume * aTrack.Volume;
+                            if (Math.Abs(effectiveVol - 1.0) > 0.01)
+                            {
+                                aFilters.Add($"volume={effectiveVol.ToString("F2", CultureInfo.InvariantCulture)}");
+                            }
+
+                            // Phase 8: Apply audio fade in / fade out to music track
+                            ApplyClipAudioFadeFilters(clip, aFilters);
+
+                            foreach (var effect in clip.Effects)
+                            {
+                                ApplyAudioEffectFilter(effect, aFilters, clip);
+                            }
+
+                            filterGraph.Append($"[{aInIdx}:a]{string.Join(",", aFilters)}[{mLabel}];\n");
+                            musicAudioLabels.Add($"[{mLabel}]");
                         }
-
-                        filterGraph.Append($"[{aInIdx}:a]{string.Join(",", aFilters)}[{mLabel}];\n");
-                        musicAudioLabels.Add($"[{mLabel}]");
                     }
                 }
             }
 
             // Phase 8: Audio Ducking & Mixing
+            bool hasAudioContent = false;
             if (settings.EnableAudioDucking && baseAudioOut != null && musicAudioLabels.Count > 0)
             {
                 string musicCombined = "a_music_all";
@@ -522,6 +526,7 @@ public class FFmpegFilterGraphBuilder
                 filterGraph.Append($"[{musicCombined}][{baseAudioOut}]sidechaincompress=threshold=0.03:ratio=4:attack=50:release=300[a_music_ducked];\n");
                 filterGraph.Append($"[{baseAudioOut}][a_music_ducked]amix=inputs=2:duration=first:dropout_transition=2[a_mixed];\n");
                 finalAudioOut = "a_mixed";
+                hasAudioContent = true;
             }
             else
             {
@@ -536,10 +541,12 @@ public class FFmpegFilterGraphBuilder
                 {
                     filterGraph.Append($"{string.Join("", allAudioLabels)}amix=inputs={allAudioLabels.Count}:duration=first:dropout_transition=2[a_mixed];\n");
                     finalAudioOut = "a_mixed";
+                    hasAudioContent = true;
                 }
                 else if (allAudioLabels.Count == 1)
                 {
                     finalAudioOut = allAudioLabels[0].Trim('[', ']');
+                    hasAudioContent = true;
                 }
                 else
                 {
@@ -550,10 +557,18 @@ public class FFmpegFilterGraphBuilder
             }
 
             // Phase 8: Audio Normalization (EBU R128 loudnorm)
-            if (settings.NormalizeAudio)
+            if (settings.NormalizeAudio && hasAudioContent)
             {
                 filterGraph.Append($"[{finalAudioOut}]loudnorm=I=-16:TP=-1.5:LRA=11[a_loudnorm];\n");
                 finalAudioOut = "a_loudnorm";
+            }
+
+            // Apply MasterVolume once after mixing (matching preview's MasterVolume scaling without double-applying per clip/track)
+            double masterVolume = Math.Clamp(project.MasterVolume, 0.0, 1.0);
+            if (!project.IsMasterMuted && hasAudioContent && Math.Abs(masterVolume - 1.0) > 0.01)
+            {
+                filterGraph.Append($"[{finalAudioOut}]volume={masterVolume.ToString("F2", CultureInfo.InvariantCulture)}[a_master];\n");
+                finalAudioOut = "a_master";
             }
         }
 

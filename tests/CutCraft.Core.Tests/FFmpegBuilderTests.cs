@@ -175,4 +175,73 @@ public class FFmpegBuilderTests
             try { File.Delete(tempVideo); } catch { }
         }
     }
+
+    [Fact]
+    public void BuildExportCommand_AppliesMasterVolumeOnceAndHonoursMasterMute()
+    {
+        var project = Project.CreateDefault("Master Volume Export Test");
+        var videoTrack = project.Tracks[0];
+        var audioTrack = project.Tracks[1];
+        audioTrack.Volume = 0.5;
+
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"mv_vid_{Guid.NewGuid():N}.mp4");
+        var tempAudio = Path.Combine(Path.GetTempPath(), $"mv_music_{Guid.NewGuid():N}.mp3");
+        File.WriteAllText(tempVideo, "dummy-video");
+        File.WriteAllText(tempAudio, "dummy-audio");
+
+        try
+        {
+            videoTrack.Clips.Add(new Clip
+            {
+                Name = "Main Video",
+                AssetPath = tempVideo,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(10),
+                TimelineStart = TimeSpan.Zero,
+                Volume = 1.0
+            });
+
+            audioTrack.Clips.Add(new Clip
+            {
+                Name = "Music",
+                AssetPath = tempAudio,
+                Type = AssetType.Audio,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(10),
+                TimelineStart = TimeSpan.Zero,
+                Volume = 0.8
+            });
+
+            var builder = new FFmpegFilterGraphBuilder();
+            var settings = new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "master_vol_out.mp4")
+            };
+
+            // 1. MasterVolume at 0.5 applies once after mixing, without double-applying on clip/track volumes
+            project.MasterVolume = 0.5;
+            project.IsMasterMuted = false;
+
+            var halfCmd = builder.BuildExportCommand(project, settings);
+            Assert.Contains("volume=0.40", halfCmd.FilterComplex); // clip (0.8) * track (0.5)
+            Assert.Contains("[a_mixed]volume=0.50[a_master]", halfCmd.FilterComplex);
+            Assert.Equal("[a_master]", halfCmd.AudioMap);
+            Assert.DoesNotContain("volume=0.20", halfCmd.FilterComplex);
+
+            // 2. Master mute on produces silent audio stream while preserving video
+            project.IsMasterMuted = true;
+            var mutedCmd = builder.BuildExportCommand(project, settings);
+            Assert.Contains("anullsrc=r=48000:cl=stereo:d=10.00[a_silent]", mutedCmd.FilterComplex);
+            Assert.Equal("[a_silent]", mutedCmd.AudioMap);
+            Assert.DoesNotContain("[0:a]", mutedCmd.FilterComplex);
+            Assert.DoesNotContain("[1:a]", mutedCmd.FilterComplex);
+            Assert.DoesNotContain("[a_master]", mutedCmd.FilterComplex);
+            Assert.Contains("[0:v]", mutedCmd.FilterComplex);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+            try { File.Delete(tempAudio); } catch { }
+        }
+    }
 }

@@ -22,6 +22,8 @@
         <!-- Accessible Keyboard Shortcuts (Ctrl shortcuts are handled in OnPreviewKeyDown outside text fields; Alt/Shift shortcuts below) -->
         <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding SelectPreviousClipCommand}" />
         <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding SelectNextClipCommand}" />
+        <KeyBinding Key="Up" Modifiers="Alt" Command="{Binding IncreaseAudioTrackVolumeCommand}" />
+        <KeyBinding Key="Down" Modifiers="Alt" Command="{Binding DecreaseAudioTrackVolumeCommand}" />
         <KeyBinding Key="M" Modifiers="Alt" Command="{Binding JumpToNextMarkerCommand}" />
         <KeyBinding Key="R" Modifiers="Alt" Command="{Binding ToggleRippleEditModeCommand}" />
         <KeyBinding Key="Delete" Modifiers="Shift" Command="{Binding RippleDeleteSelectedClipCommand}" />
@@ -94,6 +96,17 @@
                             <MenuItem Header="_Detach Audio to Track" Command="{Binding DetachAudioCommand}" />
                             <MenuItem Header="Mute / Unmute _Selected Clip" Command="{Binding ToggleMuteSelectedClipCommand}"
                                       AutomationProperties.Name="Mute or Unmute Selected Clip" />
+                            <Separator />
+                            <MenuItem Header="Increase Audio Track _Level (+10%)" InputGestureText="Alt+Up"
+                                      Command="{Binding IncreaseAudioTrackVolumeCommand}"
+                                      AutomationProperties.Name="Increase Selected Audio Track Level by 10 percent" />
+                            <MenuItem Header="Decrease Audio Track Le_vel (-10%)" InputGestureText="Alt+Down"
+                                      Command="{Binding DecreaseAudioTrackVolumeCommand}"
+                                      AutomationProperties.Name="Decrease Selected Audio Track Level by 10 percent" />
+                            <MenuItem Header="Mute / Unmute Audio _Track" InputGestureText="Ctrl+Shift+M"
+                                      Command="{Binding ToggleMuteAudioTrackCommand}"
+                                      AutomationProperties.Name="Mute or Unmute Selected Audio Track" />
+                            <Separator />
                             <MenuItem Header="Mute / Unmute Master _Audio" Command="{Binding ToggleMasterMuteCommand}"
                                       AutomationProperties.Name="Mute or Unmute Master Audio" />
                             <MenuItem Header="Volume _Up (+10%)" Command="{Binding IncreaseMasterVolumeCommand}"
@@ -762,15 +775,34 @@
                                 <Border Height="72" Background="#1B1B1C" BorderBrush="{StaticResource BorderDark}" BorderThickness="0,0,0,1" Margin="0,2">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="150" /> <!-- Track Header -->
+                                            <ColumnDefinition Width="205" /> <!-- Track Header -->
                                             <ColumnDefinition Width="*" />   <!-- Track Clips Canvas -->
                                         </Grid.ColumnDefinitions>
 
                                         <!-- Track Header -->
                                         <Border Grid.Column="0" Background="#222224" BorderBrush="{StaticResource BorderDark}" BorderThickness="0,0,1,0" Padding="8,4">
                                             <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{StaticResource TextLight}" />
-                                                <TextBlock Text="{Binding Type}" FontSize="11" Foreground="#AAAAAA" />
+                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" Foreground="{StaticResource TextLight}" TextTrimming="CharacterEllipsis" />
+                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Type}" FontSize="11" Foreground="#AAAAAA" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <Button Content="-" Padding="5,1" Margin="0,0,2,0" FontSize="11" FontWeight="Bold"
+                                                            Background="#333337" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
+                                                            Command="{Binding DataContext.DecreaseAudioTrackVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='Decrease {0} level by 10 percent'}" />
+                                                    <TextBlock Text="{Binding Volume, StringFormat='{}{0:0%}'}" FontSize="11" Foreground="#00BCF9" Width="34" TextAlignment="Center" VerticalAlignment="Center"
+                                                               AutomationProperties.Name="{Binding Name, StringFormat='{}{0} level'}" />
+                                                    <Button Content="+" Padding="5,1" Margin="2,0,6,0" FontSize="11" FontWeight="Bold"
+                                                            Background="#333337" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}"
+                                                            Command="{Binding DataContext.IncreaseAudioTrackVolumeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='Increase {0} level by 10 percent'}" />
+                                                    <CheckBox Content="Mute" FontSize="11" Foreground="{StaticResource TextLight}" VerticalAlignment="Center"
+                                                              IsChecked="{Binding IsMuted, Mode=OneWay}"
+                                                              Command="{Binding DataContext.ToggleMuteAudioTrackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              CommandParameter="{Binding}"
+                                                              AutomationProperties.Name="{Binding Name, StringFormat='Mute {0}'}" />
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
 

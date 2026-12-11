@@ -1,5 +1,7 @@
 using CutCraft.Core.Accessibility;
+using CutCraft.Core.Commands;
 using CutCraft.Core.Models;
+using CutCraft.Core.Serialization;
 using CutCraft.Core.Timeline;
 using Xunit;
 
@@ -126,12 +128,126 @@ public class AudioPreviewAndMuteTests
         Assert.Contains("ToggleMasterMute", vm);
         Assert.Contains("IncreaseMasterVolume", vm);
         Assert.Contains("DecreaseMasterVolume", vm);
+        Assert.Contains("IncreaseAudioTrackVolume", vm);
+        Assert.Contains("DecreaseAudioTrackVolume", vm);
+        Assert.Contains("ToggleMuteAudioTrack", vm);
 
         Assert.Contains("ToggleMuteSelectedClipCommand", mainXaml);
         Assert.Contains("ToggleMasterMuteCommand", mainXaml);
         Assert.Contains("IncreaseMasterVolumeCommand", mainXaml);
         Assert.Contains("DecreaseMasterVolumeCommand", mainXaml);
+        Assert.Contains("IncreaseAudioTrackVolumeCommand", mainXaml);
+        Assert.Contains("DecreaseAudioTrackVolumeCommand", mainXaml);
+        Assert.Contains("ToggleMuteAudioTrackCommand", mainXaml);
+        Assert.Contains("{Binding Volume", mainXaml);
+        Assert.Contains("Modifiers=\"Alt\"", mainXaml);
+        Assert.Contains("Key=\"Up\"", mainXaml);
+        Assert.Contains("Key=\"Down\"", mainXaml);
+        Assert.Contains("Ctrl+Shift+M", mainXaml);
+        Assert.Contains("ToggleMuteAudioTrack", codeBehind);
+        Assert.Contains("ModifierKeys.Shift", codeBehind);
         Assert.Contains("IsChecked=\"{Binding IsMuted}\"", propsXaml);
+    }
+
+    [Fact]
+    public void TrackVolumeAndMuteCommands_ExecuteUndoRedoMarkDirty_AndAnnouncePlainPercentages()
+    {
+        var project = Project.CreateDefault("Track Level Test");
+        var audioTrack = project.Tracks.First(t => t.Type == TrackType.Audio);
+        Assert.Equal(1.0, audioTrack.Volume, 3);
+        Assert.False(audioTrack.IsMuted);
+        Assert.False(project.IsDirty);
+
+        var notifierMessages = new List<string>();
+        var notifier = new TimelineAccessibilityNotifier();
+        notifier.SpokenMessageGenerated += (_, msg) => notifierMessages.Add(msg);
+
+        var cmdAnnouncements = new List<string>();
+        var cmdManager = new CommandManager();
+        cmdManager.CommandExecuted += (_, e) =>
+        {
+            if (e.Command.CanUndo)
+                project.IsDirty = true;
+        };
+        cmdManager.UndoPerformed += (_, _) => project.IsDirty = true;
+        cmdManager.RedoPerformed += (_, _) => project.IsDirty = true;
+        cmdManager.AccessibilityNotification += (_, msg) => cmdAnnouncements.Add(msg);
+
+        audioTrack.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Track.Volume))
+                notifier.AnnounceVolumeChanged(audioTrack.Name, audioTrack.Volume);
+            else if (e.PropertyName == nameof(Track.IsMuted))
+                notifier.AnnounceMuteChanged(audioTrack.Name, audioTrack.IsMuted);
+        };
+
+        // Decrease music track volume to 70%
+        cmdManager.Execute(new ChangeTrackVolumeCommand(audioTrack, 0.70));
+        Assert.Equal(0.70, audioTrack.Volume, 3);
+        Assert.True(project.IsDirty);
+        Assert.Equal("Audio / Music volume 70 percent.", notifierMessages.Last());
+        Assert.Equal("Audio / Music volume 70 percent.", cmdAnnouncements.Last());
+
+        // Mute music track
+        cmdManager.Execute(new ToggleTrackMuteCommand(audioTrack));
+        Assert.True(audioTrack.IsMuted);
+        Assert.Equal("Audio / Music muted.", notifierMessages.Last());
+        Assert.Equal("Audio / Music muted.", cmdAnnouncements.Last());
+
+        // Undo mute
+        Assert.True(cmdManager.Undo());
+        Assert.False(audioTrack.IsMuted);
+        Assert.Equal("Audio / Music unmuted.", notifierMessages.Last());
+
+        // Undo volume change
+        Assert.True(cmdManager.Undo());
+        Assert.Equal(1.0, audioTrack.Volume, 3);
+        Assert.Equal("Audio / Music volume 100 percent.", notifierMessages.Last());
+
+        // Redo volume change
+        Assert.True(cmdManager.Redo());
+        Assert.Equal(0.70, audioTrack.Volume, 3);
+    }
+
+    [Fact]
+    public void VolumeAnnouncements_AreConsistentPlainPercentagesAcrossClipTrackAndMaster()
+    {
+        var clip = new Clip { Name = "Voiceover.wav", Volume = 1.0 };
+        var track = new Track { Name = "Audio / Music", Type = TrackType.Audio, Volume = 1.0 };
+        var clipCmd = new ChangeClipVolumeCommand(clip, 0.75);
+        var trackCmd = new ChangeTrackVolumeCommand(track, 0.60);
+
+        var messages = new List<string>();
+        var notifier = new TimelineAccessibilityNotifier();
+        notifier.SpokenMessageGenerated += (_, msg) => messages.Add(msg);
+
+        notifier.AnnounceVolumeChanged(clip.Name, 0.75);
+        notifier.AnnounceVolumeChanged(track.Name, 0.60);
+        notifier.AnnounceVolumeChanged("Master", 0.50);
+
+        Assert.Equal("Voiceover.wav volume 75 percent.", messages[0]);
+        Assert.Equal("Audio / Music volume 60 percent.", messages[1]);
+        Assert.Equal("Master volume 50 percent.", messages[2]);
+        Assert.Equal(messages[0], clipCmd.AccessibilityAnnouncement);
+        Assert.Equal(messages[1], trackCmd.AccessibilityAnnouncement);
+    }
+
+    [Fact]
+    public void ProjectSerializer_RoundTripsIsMasterMutedAndTrackVolume()
+    {
+        var project = Project.CreateDefault("Audio Persist");
+        project.MasterVolume = 0.5;
+        project.IsMasterMuted = true;
+        project.Tracks[1].Volume = 0.4;
+        project.Tracks[1].IsMuted = true;
+
+        var json = ProjectSerializer.Serialize(project);
+        var restored = ProjectSerializer.Deserialize(json);
+
+        Assert.Equal(0.5, restored.MasterVolume, 3);
+        Assert.True(restored.IsMasterMuted);
+        Assert.Equal(0.4, restored.Tracks[1].Volume, 3);
+        Assert.True(restored.Tracks[1].IsMuted);
     }
 
     [Fact]

@@ -85,14 +85,24 @@ public class TimelineAccessibilityNotifier
         Announce($"Placed '{clipName}' at {timecode} on {trackName}.");
     }
 
-    public void AnnounceVolumeChanged(string targetName, double volume)
+    public static string FormatVolumeChanged(string targetName, double volume)
     {
         int percent = (int)Math.Round(Math.Max(0.0, volume) * 100.0);
-        Announce($"{targetName} volume {percent} percent.");
+        return $"{targetName} volume {percent} percent.";
+    }
+
+    public static string FormatMuteChanged(string targetName, bool isMuted)
+    {
+        return isMuted ? $"{targetName} muted." : $"{targetName} unmuted.";
+    }
+
+    public void AnnounceVolumeChanged(string targetName, double volume)
+    {
+        Announce(FormatVolumeChanged(targetName, volume));
     }
 
     public void AnnounceMuteChanged(string targetName, bool isMuted)
     {
-        Announce(isMuted ? $"{targetName} muted." : $"{targetName} unmuted.");
+        Announce(FormatMuteChanged(targetName, isMuted));
     }
 }

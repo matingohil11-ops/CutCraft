@@ -42,6 +42,17 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private Project _currentProject = Project.CreateDefault("My First Video");
 
+    partial void OnCurrentProjectChanging(Project value)
+    {
+        DetachProjectTrackListeners(_currentProject);
+    }
+
+    partial void OnCurrentProjectChanged(Project value)
+    {
+        AttachProjectTrackListeners(value);
+        OnPropertyChanged(nameof(IsMasterMuted));
+    }
+
     [ObservableProperty]
     private string? _currentProjectFilePath;
 
@@ -176,8 +187,18 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private double _activeAudioSpeed = 1.0;
 
-    [ObservableProperty]
-    private bool _isMasterMuted;
+    public bool IsMasterMuted
+    {
+        get => CurrentProject.IsMasterMuted;
+        set
+        {
+            if (CurrentProject.IsMasterMuted != value)
+            {
+                CurrentProject.IsMasterMuted = value;
+                OnPropertyChanged(nameof(IsMasterMuted));
+            }
+        }
+    }
 
     [ObservableProperty]
     private string _previewOverlayMessage = "CutCraft Video Preview Screen";
@@ -500,7 +521,13 @@ public partial class MainViewModel : ObservableObject
     {
         Notifier = new TimelineAccessibilityNotifier();
         Notifier.SpokenMessageGenerated += (s, msg) => AccessibilityStatus = msg;
-        CommandManager.AccessibilityNotification += (s, msg) => AccessibilityStatus = msg;
+        CommandManager.AccessibilityNotification += (s, msg) =>
+        {
+            if (!string.IsNullOrWhiteSpace(msg))
+            {
+                AccessibilityStatus = msg;
+            }
+        };
         CommandManager.CommandExecuted += (_, e) =>
         {
             if (e.Command.CanUndo)
@@ -511,6 +538,7 @@ public partial class MainViewModel : ObservableObject
         CommandManager.UndoPerformed += (_, _) => CurrentProject.IsDirty = true;
         CommandManager.RedoPerformed += (_, _) => CurrentProject.IsDirty = true;
 
+        AttachProjectTrackListeners(CurrentProject);
         SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
 
         // Initialize startup update checking setting from persistent user preferences
@@ -863,10 +891,147 @@ public partial class MainViewModel : ObservableObject
         SelectedClip.IsMuted = !SelectedClip.IsMuted;
     }
 
+    public Track? ResolveSelectedAudioTrack()
+    {
+        if (SelectedTrack?.Type == TrackType.Audio)
+        {
+            return SelectedTrack;
+        }
+
+        var clipTrack = ResolveOwningTrack(SelectedClip);
+        if (clipTrack?.Type == TrackType.Audio)
+        {
+            return clipTrack;
+        }
+
+        return CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio);
+    }
+
+    [RelayCommand]
+    public void IncreaseAudioTrackVolume(Track? track = null)
+    {
+        AdjustAudioTrackVolume(0.10, track);
+    }
+
+    [RelayCommand]
+    public void DecreaseAudioTrackVolume(Track? track = null)
+    {
+        AdjustAudioTrackVolume(-0.10, track);
+    }
+
+    [RelayCommand]
+    public void ToggleMuteAudioTrack(Track? track = null)
+    {
+        var targetTrack = track ?? ResolveSelectedAudioTrack();
+        if (targetTrack == null)
+        {
+            Notifier.Announce("No audio track available to mute.");
+            return;
+        }
+
+        if (track != null)
+        {
+            SelectedTrack = track;
+        }
+
+        var cmd = new ToggleTrackMuteCommand(targetTrack);
+        CommandManager.Execute(cmd);
+    }
+
+    private void AdjustAudioTrackVolume(double delta, Track? track = null)
+    {
+        var targetTrack = track ?? ResolveSelectedAudioTrack();
+        if (targetTrack == null)
+        {
+            Notifier.Announce("No audio track available.");
+            return;
+        }
+
+        if (track != null)
+        {
+            SelectedTrack = track;
+        }
+
+        var updated = Math.Clamp(Math.Round((targetTrack.Volume + delta) * 100.0) / 100.0, 0.0, 1.0);
+        bool shouldUnmute = delta > 0 && targetTrack.IsMuted;
+
+        if (Math.Abs(updated - targetTrack.Volume) < 0.001 && !shouldUnmute)
+        {
+            Notifier.AnnounceVolumeChanged(targetTrack.Name, targetTrack.Volume);
+            return;
+        }
+
+        var cmd = new ChangeTrackVolumeCommand(targetTrack, updated, unmute: shouldUnmute);
+        CommandManager.Execute(cmd);
+    }
+
+    private void AttachProjectTrackListeners(Project? project)
+    {
+        if (project == null) return;
+        project.Tracks.CollectionChanged += CurrentProjectTracks_CollectionChanged;
+        foreach (var track in project.Tracks)
+        {
+            track.PropertyChanged += Track_PropertyChanged;
+        }
+    }
+
+    private void DetachProjectTrackListeners(Project? project)
+    {
+        if (project == null) return;
+        project.Tracks.CollectionChanged -= CurrentProjectTracks_CollectionChanged;
+        foreach (var track in project.Tracks)
+        {
+            track.PropertyChanged -= Track_PropertyChanged;
+        }
+    }
+
+    private void CurrentProjectTracks_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+        {
+            foreach (Track track in e.OldItems)
+            {
+                track.PropertyChanged -= Track_PropertyChanged;
+            }
+        }
+        if (e.NewItems != null)
+        {
+            foreach (Track track in e.NewItems)
+            {
+                track.PropertyChanged += Track_PropertyChanged;
+            }
+        }
+    }
+
+    private void Track_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Track.Volume) or nameof(Track.IsMuted) or nameof(Track.Name) or nameof(Track.IsLocked))
+        {
+            CurrentProject.IsDirty = true;
+        }
+
+        if (sender is Track track)
+        {
+            if (e.PropertyName == nameof(Track.Volume))
+            {
+                UpdatePlaybackState(IsPlaying);
+                CrashLogger.LogInfo($"[Audio] Track '{track.Name}' volume changed to {track.Volume:P0}");
+                Notifier.AnnounceVolumeChanged(track.Name, track.Volume);
+            }
+            else if (e.PropertyName == nameof(Track.IsMuted))
+            {
+                UpdatePlaybackState(IsPlaying);
+                CrashLogger.LogInfo($"[Audio] Track '{track.Name}' IsMuted changed to {track.IsMuted}");
+                Notifier.AnnounceMuteChanged(track.Name, track.IsMuted);
+            }
+        }
+    }
+
     [RelayCommand]
     public void ToggleMasterMute()
     {
         IsMasterMuted = !IsMasterMuted;
+        CurrentProject.IsDirty = true;
         UpdatePlaybackState(IsPlaying);
         CrashLogger.LogInfo($"[Audio] Master audio IsMuted={IsMasterMuted}");
         Notifier.AnnounceMuteChanged("Master audio", IsMasterMuted);

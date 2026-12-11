@@ -1064,6 +1064,13 @@ public partial class MainWindow : Window
             }
         }
 
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.M)
+        {
+            Vm.ToggleMuteAudioTrack();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             if (IsFocusedElementMatching(e.OriginalSource, c => c is ComboBox cb && cb.IsDropDownOpen))

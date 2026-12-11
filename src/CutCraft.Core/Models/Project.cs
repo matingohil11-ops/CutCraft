@@ -30,6 +30,7 @@ public class Project : ObservableObject
     public int AudioSampleRate { get; set; } = 48000;
     public int AudioChannels { get; set; } = 2;
     public double MasterVolume { get; set; } = 1.0;
+    public bool IsMasterMuted { get; set; } = false;
 
     public ObservableCollection<MediaAsset> MediaLibrary { get; set; } = new();
     public ObservableCollection<Track> Tracks { get; set; } = new();
