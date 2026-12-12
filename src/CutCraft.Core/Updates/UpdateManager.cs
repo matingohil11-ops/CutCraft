@@ -8,10 +8,10 @@ namespace CutCraft.Core.Updates;
 
 public class UpdateManager
 {
-    public const string CurrentVersionString = "1.1.11";
-    public static readonly Version CurrentVersion = new(1, 1, 11);
+    public const string CurrentVersionString = "1.1.12";
+    public static readonly Version CurrentVersion = new(1, 1, 12);
 
-    public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft/main/update-manifest.json";
+    public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft-Releases/main/update-manifest.json";
     public string LocalFallbackManifestPath { get; set; } = "update-manifest.json";
     public TimeSpan ManifestCheckTimeout { get; set; } = TimeSpan.FromSeconds(15);
     public TimeSpan DownloadHeadersTimeout { get; set; } = TimeSpan.FromSeconds(60);

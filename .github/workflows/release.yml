@@ -1,0 +1,202 @@
+name: Release to CutCraft-Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build & Publish Release to CutCraft-Releases
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout CutCraft source
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET 10 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Validate RELEASES_REPO_TOKEN secret
+      shell: pwsh
+      env:
+        RELEASES_REPO_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN || secrets.RELEASES_REPO }}
+      run: |
+        if ([string]::IsNullOrWhiteSpace($env:RELEASES_REPO_TOKEN)) {
+          Write-Error "Missing required secret RELEASES_REPO_TOKEN (or RELEASES_REPO). Create a fine-grained PAT with Contents (Read and write) on matingohil11-ops/CutCraft-Releases only."
+          exit 1
+        }
+
+    - name: Restore dependencies
+      run: dotnet restore CutCraft.sln
+
+    - name: Build Solution (Release)
+      run: dotnet build CutCraft.sln -c Release --no-restore
+
+    - name: Run Unit Tests
+      run: dotnet test CutCraft.sln -c Release --no-build --verbosity normal
+
+    - name: Publish CutCraft WPF (Self-Contained)
+      run: |
+        dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
+
+    - name: Bundle FFmpeg, FFprobe & License
+      run: |
+        .\scripts\bundle-ffmpeg.ps1 -DestinationDir publish/win-x64
+
+    - name: Compress Release Package & Generate update-manifest.json
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = $env:GITHUB_REF_NAME
+        $version = $tag.TrimStart('v', 'V')
+        $zipName = "CutCraft-$tag-win-x64.zip"
+        $genericZipName = "CutCraft-Windows-x64.zip"
+
+        if (Test-Path -LiteralPath $zipName) { Remove-Item -LiteralPath $zipName -Force }
+        if (Test-Path -LiteralPath $genericZipName) { Remove-Item -LiteralPath $genericZipName -Force }
+
+        Compress-Archive -Path publish/win-x64/* -DestinationPath $zipName -Force
+        Copy-Item -LiteralPath $zipName -Destination $genericZipName -Force
+
+        $zipInfo = Get-Item -LiteralPath $zipName
+        $fileSizeBytes = [long]$zipInfo.Length
+        $sha256 = (Get-FileHash -LiteralPath $zipName -Algorithm SHA256).Hash.ToUpperInvariant()
+
+        $name = "CutCraft $tag"
+        $releaseNotes = ""
+        $mandatory = $false
+        $releaseDate = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+        if (Test-Path -LiteralPath "update-manifest.json") {
+          $existing = Get-Content -LiteralPath "update-manifest.json" -Raw | ConvertFrom-Json
+          if ($existing.version -eq $version) {
+            if (-not [string]::IsNullOrWhiteSpace($existing.name)) { $name = $existing.name }
+            if (-not [string]::IsNullOrWhiteSpace($existing.releaseNotes)) { $releaseNotes = $existing.releaseNotes }
+            if ($null -ne $existing.mandatory) { $mandatory = [bool]$existing.mandatory }
+            if (-not [string]::IsNullOrWhiteSpace($existing.releaseDate)) { $releaseDate = $existing.releaseDate }
+          }
+        }
+
+        if ([string]::IsNullOrWhiteSpace($releaseNotes)) {
+          $tagMsg = (& git tag -l --format='%(contents)' $tag | Out-String).Trim()
+          if (-not [string]::IsNullOrWhiteSpace($tagMsg)) {
+            $releaseNotes = $tagMsg
+          } else {
+            $commitMsg = (& git log -1 --pretty=%B | Out-String).Trim()
+            $releaseNotes = if (-not [string]::IsNullOrWhiteSpace($commitMsg)) { $commitMsg } else { "CutCraft $tag" }
+          }
+        }
+
+        $manifest = [ordered]@{
+          version        = $version
+          name           = $name
+          releaseDate    = $releaseDate
+          releaseNotes   = $releaseNotes
+          downloadUrl    = "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/$tag/$zipName"
+          mandatory      = $mandatory
+          fileSizeBytes  = $fileSizeBytes
+          sha256Checksum = $sha256
+        }
+
+        $outManifest = Join-Path $env:RUNNER_TEMP "update-manifest.json"
+        $json = $manifest | ConvertTo-Json -Depth 5
+        [System.IO.File]::WriteAllText($outManifest, $json + "`n", [System.Text.UTF8Encoding]::new($false))
+
+        $outNotes = Join-Path $env:RUNNER_TEMP "release-notes.md"
+        [System.IO.File]::WriteAllText($outNotes, $releaseNotes, [System.Text.UTF8Encoding]::new($false))
+
+        Write-Host "Generated update-manifest.json:"
+        Get-Content -LiteralPath $outManifest
+
+    - name: Publish Release Zip & update-manifest.json to CutCraft-Releases
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN || secrets.RELEASES_REPO }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = $env:GITHUB_REF_NAME
+        $zipName = "CutCraft-$tag-win-x64.zip"
+        $genericZipName = "CutCraft-Windows-x64.zip"
+        $releasesRepo = "matingohil11-ops/CutCraft-Releases"
+        $manifestSource = Join-Path $env:RUNNER_TEMP "update-manifest.json"
+        $notesSource = Join-Path $env:RUNNER_TEMP "release-notes.md"
+        $workDir = Join-Path $env:RUNNER_TEMP "cutcraft-releases-repo"
+
+        if (Test-Path -LiteralPath $workDir) {
+          Remove-Item -LiteralPath $workDir -Recurse -Force
+        }
+
+        $basicAuth = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes("x-access-token:$($env:GH_TOKEN)"))
+        $authHeader = "http.https://github.com/.extraheader=AUTHORIZATION: basic $basicAuth"
+
+        git -c $authHeader clone "https://github.com/$releasesRepo.git" $workDir
+        if ($LASTEXITCODE -ne 0) { throw "Failed to clone $releasesRepo" }
+
+        $hasMain = $false
+        Push-Location $workDir
+        try {
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git rev-parse --verify origin/main *> $null
+          if ($LASTEXITCODE -eq 0) {
+            $hasMain = $true
+            git checkout main
+            if ($LASTEXITCODE -ne 0) { throw "Failed to checkout main in $releasesRepo" }
+          } else {
+            git checkout --orphan main
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create orphan main branch in $releasesRepo" }
+            Copy-Item -LiteralPath $manifestSource -Destination "update-manifest.json" -Force
+            git add update-manifest.json
+            git commit -m "chore(release): publish update-manifest.json for $tag"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to commit initial manifest" }
+            git -c $authHeader push -u origin main
+            if ($LASTEXITCODE -ne 0) { throw "Failed to push initial main branch" }
+          }
+        }
+        finally {
+          Pop-Location
+        }
+
+        gh release view $tag -R $releasesRepo *> $null
+        if ($LASTEXITCODE -eq 0) {
+          Write-Host "Release $tag already exists on $releasesRepo; uploading/clobbering assets..."
+          gh release upload $tag $zipName $genericZipName -R $releasesRepo --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to existing release $tag" }
+        } else {
+          Write-Host "Creating GitHub Release $tag on $releasesRepo..."
+          gh release create $tag $zipName $genericZipName `
+            -R $releasesRepo `
+            --target main `
+            --title "CutCraft $tag" `
+            --notes-file $notesSource
+          if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub release $tag" }
+        }
+
+        if ($hasMain) {
+          Push-Location $workDir
+          try {
+            Copy-Item -LiteralPath $manifestSource -Destination "update-manifest.json" -Force
+            git add update-manifest.json
+            git diff --cached --quiet
+            if ($LASTEXITCODE -ne 0) {
+              git commit -m "chore(release): update manifest for $tag"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to commit update-manifest.json" }
+              git -c $authHeader push origin main
+              if ($LASTEXITCODE -ne 0) { throw "Failed to push update-manifest.json to main" }
+            } else {
+              Write-Host "update-manifest.json is already up to date."
+            }
+          }
+          finally {
+            Pop-Location
+          }
+        }

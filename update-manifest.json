@@ -1,9 +1,9 @@
 {
-  "version": "1.1.11",
-  "name": "CutCraft v1.1.11 (Master Volume Export & Music Track Level)",
-  "releaseDate": "2026-12-12T00:00:00Z",
-  "releaseNotes": "CutCraft v1.1.11:\n- Master volume now matches the export: lowering or muting the master volume applies to your exported video and audio just like the preview\n- The music track now has its own level: adjust or mute the selected audio track from the timeline track header, the Audio menu, or the keyboard (Alt+Up, Alt+Down, Ctrl+Shift+M), with full undo support\n- Clip, track, and master volume changes all announce their current level in plain percentages",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.1.11/CutCraft-v1.1.11-win-x64.zip",
+  "version": "1.1.12",
+  "name": "CutCraft v1.1.12 (Public Releases Migration)",
+  "releaseDate": "2026-12-12T18:00:00Z",
+  "releaseNotes": "CutCraft v1.1.12:\n- Migrates update checks and release package downloads to the dedicated public CutCraft-Releases repository\n- Preserves file size and SHA-256 integrity verification for all updates",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.12/CutCraft-v1.1.12-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239744142,
   "sha256Checksum": "21B9C2F6505E2B4C3020D469FA957DF159411E2E519F5F6D7B880ACBBA4DED65"

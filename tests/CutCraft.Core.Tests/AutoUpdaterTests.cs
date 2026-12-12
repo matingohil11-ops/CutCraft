@@ -13,10 +13,19 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointEleven()
+    public void UpdateManager_CurrentVersion_IsOnePointOnePointTwelve()
     {
-        Assert.Equal("1.1.11", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 11), UpdateManager.CurrentVersion);
+        Assert.Equal("1.1.12", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 1, 12), UpdateManager.CurrentVersion);
+    }
+
+    [Fact]
+    public void UpdateManager_DefaultRemoteManifestUrl_PointsToCutCraftReleases()
+    {
+        var updater = new UpdateManager();
+        Assert.Equal(
+            "https://raw.githubusercontent.com/matingohil11-ops/CutCraft-Releases/main/update-manifest.json",
+            updater.RemoteManifestUrl);
     }
 
     [Theory]
