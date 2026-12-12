@@ -5,6 +5,6 @@
   "releaseNotes": "CutCraft v1.1.12:\n- Migrates update checks and release package downloads to the dedicated public CutCraft-Releases repository\n- Preserves file size and SHA-256 integrity verification for all updates",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.12/CutCraft-v1.1.12-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 239744142,
-  "sha256Checksum": "21B9C2F6505E2B4C3020D469FA957DF159411E2E519F5F6D7B880ACBBA4DED65"
+  "fileSizeBytes": 239796671,
+  "sha256Checksum": "C4332E0AFC355CC8F2E805E8C4B9619FA0788CD266FF427D8F1764E22B6BF2B0"
 }
