@@ -1,9 +1,9 @@
 {
-  "version": "1.1.12",
-  "name": "CutCraft v1.1.12 (Public Releases Migration)",
-  "releaseDate": "2026-12-12T18:00:00Z",
-  "releaseNotes": "CutCraft v1.1.12:\n- Migrates update checks and release package downloads to the dedicated public CutCraft-Releases repository\n- Preserves file size and SHA-256 integrity verification for all updates",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.12/CutCraft-v1.1.12-win-x64.zip",
+  "version": "1.1.13",
+  "name": "CutCraft v1.1.13 (Background Music & Fades)",
+  "releaseDate": "2026-12-17T06:30:00Z",
+  "releaseNotes": "CutCraft v1.1.13:\n- Adds Project Background Music: import one audio file (MP3, WAV, or M4A) to play underneath the whole project, independent of individual clip audio\n- Adds dedicated Background Music volume slider and Master volume slider, plus quick mute/unmute controls\n- Adds Fade In and Fade Out envelope presets: Very Slow (6 seconds), Slow (3 seconds), Medium (1.5 seconds), and Fast (0.5 seconds)\n- Adds background music keyboard shortcuts: Ctrl+B (import background music), Ctrl+Shift+B (announce background music status), Alt+Shift+F (cycle fade in speed), Alt+Shift+G (cycle fade out speed), and Alt+Shift+M (mute or unmute background music)",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.13/CutCraft-v1.1.13-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239796671,
   "sha256Checksum": "C4332E0AFC355CC8F2E805E8C4B9619FA0788CD266FF427D8F1764E22B6BF2B0"

@@ -43,6 +43,14 @@ public static class HelpContent
             "2. Select the clip with Alt+Left and Alt+Right.\n" +
             "3. Press S to split the clip at the playhead."),
         new HelpSection(
+            "Background Music",
+            "1. Press Ctrl+B (or use Audio -> Import Project Background Music) to choose one MP3, WAV, or M4A file.\n" +
+            "2. It starts at the beginning of the timeline by default and plays under the whole project.\n" +
+            "3. Use the Background Music tab or shortcuts to move (Alt+Shift+Left/Right), trim at playhead (Alt+Shift+I/O), " +
+            "adjust volume separately from clip audio (Alt+Shift+Up/Down), mute (Alt+Shift+M), or set fade in and fade out.\n" +
+            "4. Press Ctrl+Shift+B at any time to hear the background music position, length, and volume in NVDA.\n" +
+            "5. If the video is longer than the music, the remaining tail stays silent."),
+        new HelpSection(
             "Export Your Video",
             "1. Press Ctrl+E, or open the File menu and choose \"Export MP4\".\n" +
             "2. Pick a resolution and format preset.\n" +
@@ -91,6 +99,17 @@ public static class HelpContent
         new HelpShortcut("Ctrl+S", "Save project"),
         new HelpShortcut("Ctrl+E", "Export video, audio, or GIF"),
         new HelpShortcut("Ctrl+M", "Add music at the current position"),
+        new HelpShortcut("Ctrl+B", "Import project background music (MP3, WAV, M4A)"),
+        new HelpShortcut("Ctrl+Shift+B", "Announce background music position, length, and volume"),
+        new HelpShortcut("Alt+Shift+Up", "Increase background music volume (+10%)"),
+        new HelpShortcut("Alt+Shift+Down", "Decrease background music volume (-10%)"),
+        new HelpShortcut("Alt+Shift+M", "Mute or unmute background music"),
+        new HelpShortcut("Alt+Shift+Left", "Move background music earlier (-0.5s)"),
+        new HelpShortcut("Alt+Shift+Right", "Move background music later (+0.5s)"),
+        new HelpShortcut("Alt+Shift+I", "Trim background music start at the playhead"),
+        new HelpShortcut("Alt+Shift+O", "Trim background music end at the playhead"),
+        new HelpShortcut("Alt+Shift+F", "Cycle background music fade in speed (Very Slow, Slow, Medium, Fast)"),
+        new HelpShortcut("Alt+Shift+G", "Cycle background music fade out speed (Very Slow, Slow, Medium, Fast)"),
     };
 
     /// <summary>

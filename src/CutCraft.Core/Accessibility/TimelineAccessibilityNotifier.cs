@@ -105,4 +105,75 @@ public class TimelineAccessibilityNotifier
     {
         Announce(FormatMuteChanged(targetName, isMuted));
     }
+
+    public static string FormatAccessibleDuration(TimeSpan time)
+    {
+        if (time < TimeSpan.Zero) time = TimeSpan.Zero;
+        if (time.TotalMinutes >= 1.0)
+        {
+            int mins = (int)time.TotalMinutes;
+            double secs = time.Seconds + time.Milliseconds / 1000.0;
+            return $"{mins} {(mins == 1 ? "minute" : "minutes")} {secs:F1} seconds";
+        }
+        return $"{time.TotalSeconds:F1} seconds";
+    }
+
+    public static string FormatBackgroundMusicSummary(BackgroundMusic? music, TimeSpan projectContentDuration)
+    {
+        if (music == null)
+            return "No background music loaded.";
+
+        int volPct = (int)Math.Round(Math.Clamp(music.Volume, 0.0, 1.0) * 100.0);
+        string pos = FormatAccessibleDuration(music.TimelineStart);
+        string len = FormatAccessibleDuration(music.TimelineDuration);
+        string mutePart = music.IsMuted ? ", muted" : string.Empty;
+        string fadePart = (music.FadeInSeconds > 0.01 || music.FadeOutSeconds > 0.01)
+            ? $", fade in {music.FadeInSeconds:F1} seconds, fade out {music.FadeOutSeconds:F1} seconds"
+            : string.Empty;
+
+        string tailPart = string.Empty;
+        if (projectContentDuration > TimeSpan.Zero)
+        {
+            if (music.TimelineEnd < projectContentDuration)
+            {
+                tailPart = $", remaining {FormatAccessibleDuration(projectContentDuration - music.TimelineEnd)} tail is silent";
+            }
+            else if (music.TimelineEnd > projectContentDuration)
+            {
+                tailPart = $", trimmed to project end at {FormatAccessibleDuration(projectContentDuration)}";
+            }
+        }
+
+        return $"Background music '{music.Name}': position {pos}, length {len}, volume {volPct} percent{mutePart}{fadePart}{tailPart}.";
+    }
+
+    public static string FormatBackgroundMusicImported(BackgroundMusic music)
+    {
+        int volPct = (int)Math.Round(Math.Clamp(music.Volume, 0.0, 1.0) * 100.0);
+        return $"Imported background music '{music.Name}': position {FormatAccessibleDuration(music.TimelineStart)}, length {FormatAccessibleDuration(music.TimelineDuration)}, volume {volPct} percent.";
+    }
+
+    public static string FormatBackgroundMusicMoved(BackgroundMusic music)
+    {
+        int volPct = (int)Math.Round(Math.Clamp(music.Volume, 0.0, 1.0) * 100.0);
+        return $"Moved background music '{music.Name}' to position {FormatAccessibleDuration(music.TimelineStart)}, length {FormatAccessibleDuration(music.TimelineDuration)}, volume {volPct} percent.";
+    }
+
+    public static string FormatBackgroundMusicTrimmed(BackgroundMusic music, string edgeLabel)
+    {
+        int volPct = (int)Math.Round(Math.Clamp(music.Volume, 0.0, 1.0) * 100.0);
+        return $"Trimmed {edgeLabel} of background music '{music.Name}': position {FormatAccessibleDuration(music.TimelineStart)}, length {FormatAccessibleDuration(music.TimelineDuration)}, volume {volPct} percent.";
+    }
+
+    public static string FormatBackgroundMusicFadesChanged(BackgroundMusic music)
+    {
+        var inSpeed = BackgroundMusic.FadeSpeedToDisplayName(BackgroundMusic.SecondsToFadeSpeed(music.FadeInSeconds));
+        var outSpeed = BackgroundMusic.FadeSpeedToDisplayName(BackgroundMusic.SecondsToFadeSpeed(music.FadeOutSeconds));
+        return $"Background music '{music.Name}' fade in {inSpeed} ({music.FadeInSeconds:F1} seconds), fade out {outSpeed} ({music.FadeOutSeconds:F1} seconds).";
+    }
+
+    public void AnnounceBackgroundMusicStatus(BackgroundMusic? music, TimeSpan projectContentDuration)
+    {
+        Announce(FormatBackgroundMusicSummary(music, projectContentDuration));
+    }
 }

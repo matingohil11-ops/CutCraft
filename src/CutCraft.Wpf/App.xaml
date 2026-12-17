@@ -26,6 +26,7 @@
         <converters:TimelineCanvasWidthConverter x:Key="TimelineCanvasWidthConverter" />
         <converters:ClipSelectionBrushConverter x:Key="ClipSelectionBrushConverter" />
         <converters:ClipSelectionThicknessConverter x:Key="ClipSelectionThicknessConverter" />
+        <converters:VolumeRatioToPercentConverter x:Key="VolumeRatioToPercentConverter" />
 
         <sys:Double x:Key="SystemDouble025">0.25</sys:Double>
         <sys:Double x:Key="SystemDouble05">0.5</sys:Double>

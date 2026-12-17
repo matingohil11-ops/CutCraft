@@ -7,6 +7,7 @@ namespace CutCraft.Core.Models;
 public class Project : ObservableObject
 {
     private bool _isDirty;
+    private BackgroundMusic? _backgroundMusic;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Untitled Project";
@@ -38,8 +39,26 @@ public class Project : ObservableObject
     public ObservableCollection<CaptionItem> Captions { get; set; } = new();
     public ObservableCollection<TimelineMarker> Markers { get; set; } = new();
 
+    /// <summary>
+    /// Optional single project-wide background music file that plays underneath the entire project.
+    /// </summary>
+    public BackgroundMusic? BackgroundMusic
+    {
+        get => _backgroundMusic;
+        set
+        {
+            if (SetProperty(ref _backgroundMusic, value))
+            {
+                OnPropertyChanged(nameof(Duration));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Duration of timeline tracks, overlays, and captions (excluding background music).
+    /// </summary>
     [JsonIgnore]
-    public TimeSpan Duration
+    public TimeSpan ContentDuration
     {
         get
         {
@@ -48,6 +67,17 @@ public class Project : ObservableObject
             var maxCaption = Captions.Count > 0 ? Captions.Max(c => c.EndTime) : TimeSpan.Zero;
             var maxVal = maxTrack > maxOverlay ? maxTrack : maxOverlay;
             return maxVal > maxCaption ? maxVal : maxCaption;
+        }
+    }
+
+    [JsonIgnore]
+    public TimeSpan Duration
+    {
+        get
+        {
+            var content = ContentDuration;
+            if (content > TimeSpan.Zero) return content;
+            return BackgroundMusic?.TimelineEnd ?? TimeSpan.Zero;
         }
     }
 

@@ -267,3 +267,24 @@ public class ClipSelectionThicknessConverter : IMultiValueConverter
     }
 }
 
+public class VolumeRatioToPercentConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is double ratio && double.IsFinite(ratio))
+        {
+            return Math.Round(Math.Max(0.0, ratio) * 100.0);
+        }
+        return 0.0;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is double percent && double.IsFinite(percent))
+        {
+            return Math.Clamp(Math.Round(percent) / 100.0, 0.0, 2.0);
+        }
+        return Binding.DoNothing;
+    }
+}
+

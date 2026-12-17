@@ -56,7 +56,11 @@
                     <TextBlock Text="Volume" Foreground="#AAAAAA" FontSize="11" />
                     <DockPanel Margin="0,2,0,8">
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Volume, StringFormat='{}{0:0%}'}" Foreground="{StaticResource AccentColor}" Width="45" TextAlignment="Right" />
-                        <Slider Minimum="0.0" Maximum="2.0" Value="{Binding Volume}" SmallChange="0.05" AutomationProperties.Name="Clip audio volume slider" />
+                        <Slider Minimum="0" Maximum="200"
+                                Value="{Binding Volume, Converter={StaticResource VolumeRatioToPercentConverter}}"
+                                SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                                AutomationProperties.Name="Clip audio volume slider"
+                                AutomationProperties.HelpText="Use arrow keys to adjust clip audio volume in 5 percent steps" />
                     </DockPanel>
 
                     <TextBlock Text="Audio Fade-In (seconds)" Foreground="#AAAAAA" FontSize="11" />

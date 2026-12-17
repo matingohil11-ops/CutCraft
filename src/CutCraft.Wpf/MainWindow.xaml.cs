@@ -32,6 +32,13 @@ public partial class MainWindow : Window
     private DateTime _lastAudioSeekTime = DateTime.MinValue;
     private DateTime _lastAudioPlayDiagLogUtc = DateTime.MinValue;
 
+    private string? _currentBackgroundMusicSource;
+    private bool _isBackgroundMusicElementPlaying;
+    private bool _backgroundMusicOpened;
+    private TimeSpan? _pendingBackgroundMusicSeekPosition;
+    private DateTime _lastBackgroundMusicSeekTime = DateTime.MinValue;
+    private DateTime _lastBackgroundMusicPlayDiagLogUtc = DateTime.MinValue;
+
     private static readonly TimeSpan PlaybackDiagInterval = TimeSpan.FromSeconds(2);
 
     private bool _isFullScreen;
@@ -76,6 +83,7 @@ public partial class MainWindow : Window
         }
         try { VideoPreviewElement.Stop(); VideoPreviewElement.Source = null; } catch { }
         try { AudioPreviewElement.Stop(); AudioPreviewElement.Source = null; } catch { }
+        try { BackgroundMusicPreviewElement.Stop(); BackgroundMusicPreviewElement.Source = null; } catch { }
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -86,6 +94,7 @@ public partial class MainWindow : Window
         Vm.RequestSaveFilePathCallback = PromptSaveFilePath;
         Vm.PreviewStateChanged += OnPreviewStateChanged;
         Vm.AudioPreviewStateChanged += OnAudioPreviewStateChanged;
+        Vm.BackgroundMusicPreviewStateChanged += OnBackgroundMusicPreviewStateChanged;
         Vm.ToggleFullScreenRequested += (s, args) => ToggleFullScreen();
         Vm.ExitFullScreenRequested += (s, args) => ExitFullScreen();
 
@@ -225,6 +234,57 @@ public partial class MainWindow : Window
             var audioMsg = args.ErrorException?.Message ?? "Unknown audio error";
             var audioHr = args.ErrorException?.HResult ?? 0;
             CrashLogger.LogWarning($"[AudioPreviewElement.MediaFailed] HRESULT=0x{audioHr:X8} | {audioMsg} | Source={_currentAudioSource}");
+        };
+
+        BackgroundMusicPreviewElement.MediaOpened += (s, args) =>
+        {
+            _backgroundMusicOpened = true;
+            if (BackgroundMusicPreviewElement.NaturalDuration.HasTimeSpan)
+            {
+                Vm.SyncBackgroundMusicDuration(BackgroundMusicPreviewElement.NaturalDuration.TimeSpan);
+            }
+
+            var targetPos = _pendingBackgroundMusicSeekPosition ?? Vm.ActiveBackgroundMusicPosition;
+            try
+            {
+                SyncMediaElementAudioAndSpeed(
+                    BackgroundMusicPreviewElement,
+                    Vm.ActiveBackgroundMusicVolume,
+                    Vm.ActiveBackgroundMusicIsMuted,
+                    Vm.ActiveBackgroundMusicSpeed,
+                    forceApply: true);
+                CrashLogger.LogInfo(FormatMediaElementDiagnostics("[BackgroundMusicPreview] MediaOpened", BackgroundMusicPreviewElement, _currentBackgroundMusicSource));
+                BackgroundMusicPreviewElement.Position = targetPos;
+                if (Vm.IsPlaying)
+                {
+                    BackgroundMusicPreviewElement.Play();
+                    _isBackgroundMusicElementPlaying = true;
+                    _lastBackgroundMusicSeekTime = DateTime.UtcNow;
+                    _lastBackgroundMusicPlayDiagLogUtc = DateTime.UtcNow;
+                    CrashLogger.LogInfo(FormatMediaElementDiagnostics("[BackgroundMusicPreview] Playing", BackgroundMusicPreviewElement, _currentBackgroundMusicSource));
+                }
+                else
+                {
+                    BackgroundMusicPreviewElement.Pause();
+                    _isBackgroundMusicElementPlaying = false;
+                    _lastBackgroundMusicPlayDiagLogUtc = DateTime.MinValue;
+                }
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.LogWarning($"[BackgroundMusicPreview] MediaOpened handler error: {ex.Message}");
+            }
+            _pendingBackgroundMusicSeekPosition = null;
+        };
+
+        BackgroundMusicPreviewElement.MediaFailed += (s, args) =>
+        {
+            _backgroundMusicOpened = false;
+            _isBackgroundMusicElementPlaying = false;
+            var bgMsg = args.ErrorException?.Message ?? "Unknown background music error";
+            var bgHr = args.ErrorException?.HResult ?? 0;
+            CrashLogger.LogWarning($"[BackgroundMusicPreviewElement.MediaFailed] HRESULT=0x{bgHr:X8} | {bgMsg} | Source={_currentBackgroundMusicSource}");
+            Vm.Notifier.Announce($"Background music preview notice: {bgMsg}");
         };
 
         // Verify FFmpeg availability at startup so missing binaries never fail silently
@@ -631,6 +691,75 @@ public partial class MainWindow : Window
             ref _lastAudioPlayDiagLogUtc);
     }
 
+    private void OnBackgroundMusicPreviewStateChanged(string? sourcePath, TimeSpan position, bool isPlaying)
+    {
+        if (string.IsNullOrEmpty(sourcePath) || !File.Exists(sourcePath))
+        {
+            if (_currentBackgroundMusicSource != null)
+            {
+                try
+                {
+                    BackgroundMusicPreviewElement.Stop();
+                    BackgroundMusicPreviewElement.Source = null;
+                }
+                catch { }
+                _currentBackgroundMusicSource = null;
+                _backgroundMusicOpened = false;
+                _isBackgroundMusicElementPlaying = false;
+                _lastBackgroundMusicPlayDiagLogUtc = DateTime.MinValue;
+            }
+            return;
+        }
+
+        if (_currentBackgroundMusicSource != sourcePath)
+        {
+            _currentBackgroundMusicSource = sourcePath;
+            _backgroundMusicOpened = false;
+            _isBackgroundMusicElementPlaying = false;
+            _lastBackgroundMusicPlayDiagLogUtc = DateTime.MinValue;
+            _pendingBackgroundMusicSeekPosition = position;
+            try
+            {
+                OpenManualMediaElement(
+                    BackgroundMusicPreviewElement,
+                    sourcePath,
+                    isPlaying,
+                    Vm.ActiveBackgroundMusicVolume,
+                    Vm.ActiveBackgroundMusicIsMuted);
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.LogWarning($"[BackgroundMusicPreview] Failed to open music '{sourcePath}': {ex.Message}");
+                _currentBackgroundMusicSource = null;
+            }
+            return;
+        }
+
+        if (!_backgroundMusicOpened)
+        {
+            _pendingBackgroundMusicSeekPosition = position;
+            return;
+        }
+
+        SyncMediaElementAudioAndSpeed(
+            BackgroundMusicPreviewElement,
+            Vm.ActiveBackgroundMusicVolume,
+            Vm.ActiveBackgroundMusicIsMuted,
+            Vm.ActiveBackgroundMusicSpeed,
+            forceApply: false);
+
+        SyncMediaPlaybackState(
+            BackgroundMusicPreviewElement,
+            "[BackgroundMusicPreview] Playing",
+            _currentBackgroundMusicSource,
+            position,
+            isPlaying,
+            seekMarginMsWhenPlaying: 0,
+            ref _isBackgroundMusicElementPlaying,
+            ref _lastBackgroundMusicSeekTime,
+            ref _lastBackgroundMusicPlayDiagLogUtc);
+    }
+
     private async void OnAccessibilityMessageGenerated(object? sender, string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -807,6 +936,34 @@ public partial class MainWindow : Window
         if (ShowTrackedFileDialog(sfd) == true)
         {
             Vm.ExportSubtitlesFile(sfd.FileName);
+        }
+    }
+
+    public void ImportBackgroundMusicFromPanel()
+    {
+        ImportBackgroundMusic_Click(this, new RoutedEventArgs());
+    }
+
+    private async void ImportBackgroundMusic_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var ofd = new OpenFileDialog
+            {
+                Filter = MediaFormats.ProjectMusicImportFilter,
+                Title = "Import Project Background Music (MP3, WAV, or M4A)",
+                Multiselect = false
+            };
+
+            if (ShowTrackedFileDialog(ofd) == true && !string.IsNullOrWhiteSpace(ofd.FileName))
+            {
+                await Vm.ImportBackgroundMusicAsync(ofd.FileName);
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError("Error in ImportBackgroundMusic_Click", ex);
+            Vm.Notifier.Announce($"Failed to import background music: {ex.Message}");
         }
     }
 
@@ -1045,6 +1202,10 @@ public partial class MainWindow : Window
                     AddMusicAtPlayhead_Click(this, new RoutedEventArgs());
                     e.Handled = true;
                     return;
+                case Key.B:
+                    ImportBackgroundMusic_Click(this, new RoutedEventArgs());
+                    e.Handled = true;
+                    return;
                 case Key.Z:
                     Vm.Undo();
                     e.Handled = true;
@@ -1067,6 +1228,13 @@ public partial class MainWindow : Window
         if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.M)
         {
             Vm.ToggleMuteAudioTrack();
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.B)
+        {
+            Vm.AnnounceBackgroundMusicStatus();
             e.Handled = true;
             return;
         }

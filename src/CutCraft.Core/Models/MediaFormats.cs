@@ -212,6 +212,32 @@ public static class MediaFormats
         "All Files (*.*)|*.*";
 
     /// <summary>
+    /// Audio extensions dedicated to project-level background music import (MP3, WAV, M4A).
+    /// </summary>
+    public static readonly FrozenSet<string> ProjectMusicExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp3", ".wav", ".m4a"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Checks whether the given file path or extension is supported for project background music import.
+    /// </summary>
+    public static bool IsProjectMusicExtension(string? filePathOrExt)
+    {
+        var ext = NormalizeExtension(filePathOrExt);
+        return !string.IsNullOrEmpty(ext) && ProjectMusicExtensions.Contains(ext);
+    }
+
+    /// <summary>
+    /// Standardized OpenFileDialog filter for importing project-wide background music (MP3, WAV, M4A).
+    /// </summary>
+    public static string ProjectMusicImportFilter { get; } =
+        "Project Background Music (*.mp3;*.wav;*.m4a)|*.mp3;*.wav;*.m4a|" +
+        "MP3 Audio (*.mp3)|*.mp3|" +
+        "WAV Audio (*.wav)|*.wav|" +
+        "M4A Audio (*.m4a)|*.m4a";
+
+    /// <summary>
     /// Standardized OpenFileDialog filter for adding audio & music files.
     /// </summary>
     public static string AudioImportFilter { get; } =

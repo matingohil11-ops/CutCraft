@@ -29,6 +29,13 @@ public class FFmpegFilterGraphBuilder
                 }
             }
         }
+
+        if (project.BackgroundMusic != null &&
+            (string.IsNullOrWhiteSpace(project.BackgroundMusic.AssetPath) || !File.Exists(project.BackgroundMusic.AssetPath)))
+        {
+            missing.Add(new MissingMediaClip("Background Music", project.BackgroundMusic.Name, project.BackgroundMusic.AssetPath ?? string.Empty));
+        }
+
         return missing;
     }
 
@@ -506,6 +513,59 @@ public class FFmpegFilterGraphBuilder
                         }
                     }
                 }
+
+                // Project-wide Background Music (independent of clip/track audio; trimmed to video end or silent tail)
+                if (project.BackgroundMusic != null && !project.BackgroundMusic.IsMuted)
+                {
+                    var bg = project.BackgroundMusic;
+                    double contentDurSec = project.ContentDuration.TotalSeconds;
+                    double startSec = Math.Max(0.0, bg.TimelineStart.TotalSeconds);
+                    double rawDurSec = bg.TimelineDuration.TotalSeconds;
+                    double effectiveEndSec = contentDurSec > 0 ? Math.Min(startSec + rawDurSec, contentDurSec) : (startSec + rawDurSec);
+                    double effectiveDurSec = effectiveEndSec - startSec;
+
+                    if (effectiveDurSec > 0.01)
+                    {
+                        int bgInIdx = GetInputIndex(bg.AssetPath);
+                        string bgLabel = "a_bg_music";
+                        double inSec = Math.Max(0.0, bg.InPoint.TotalSeconds);
+                        double outSec = inSec + effectiveDurSec;
+
+                        var bgFilters = new List<string>
+                        {
+                            $"atrim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}",
+                            "asetpts=PTS-STARTPTS"
+                        };
+
+                        double bgVol = Math.Clamp(bg.Volume, 0.0, 1.0);
+                        if (Math.Abs(bgVol - 1.0) > 0.01)
+                        {
+                            bgFilters.Add($"volume={bgVol.ToString("F2", CultureInfo.InvariantCulture)}");
+                        }
+
+                        // Apply fades before adelay so st=0 aligns with music start
+                        double fadeIn = Math.Max(0.0, Math.Min(bg.FadeInSeconds, effectiveDurSec));
+                        double fadeOut = Math.Max(0.0, Math.Min(bg.FadeOutSeconds, effectiveDurSec));
+                        if (fadeIn > 0.01)
+                        {
+                            bgFilters.Add($"afade=t=in:st=0:d={fadeIn.ToString("F2", CultureInfo.InvariantCulture)}");
+                        }
+                        if (fadeOut > 0.01)
+                        {
+                            double outStart = Math.Max(0.0, effectiveDurSec - fadeOut);
+                            bgFilters.Add($"afade=t=out:st={outStart.ToString("F2", CultureInfo.InvariantCulture)}:d={fadeOut.ToString("F2", CultureInfo.InvariantCulture)}");
+                        }
+
+                        double delayMs = startSec * 1000.0;
+                        if (delayMs > 0.5)
+                        {
+                            bgFilters.Add($"adelay={delayMs.ToString("F0", CultureInfo.InvariantCulture)}|{delayMs.ToString("F0", CultureInfo.InvariantCulture)}");
+                        }
+
+                        filterGraph.Append($"[{bgInIdx}:a]{string.Join(",", bgFilters)}[{bgLabel}];\n");
+                        musicAudioLabels.Add($"[{bgLabel}]");
+                    }
+                }
             }
 
             // Phase 8: Audio Ducking & Mixing
@@ -554,6 +614,13 @@ public class FFmpegFilterGraphBuilder
                     filterGraph.Append($"anullsrc=r=48000:cl=stereo:d={silentDur.ToString("F2", CultureInfo.InvariantCulture)}[a_silent];\n");
                     finalAudioOut = "a_silent";
                 }
+            }
+
+            // Ensure silent tail when base video has no audio stream and music is shorter than video
+            if (baseAudioOut == null && includeVideo && hasAudioContent && project.ContentDuration > TimeSpan.Zero)
+            {
+                filterGraph.Append($"[{finalAudioOut}]apad=whole_dur={project.ContentDuration.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture)}[a_padded];\n");
+                finalAudioOut = "a_padded";
             }
 
             // Phase 8: Audio Normalization (EBU R128 loudnorm)

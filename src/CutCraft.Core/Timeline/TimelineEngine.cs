@@ -56,6 +56,24 @@ public class TimelineEngine
             }
         }
 
+        // Check project background music start and end points
+        if (project.BackgroundMusic != null)
+        {
+            var diffBgStart = (project.BackgroundMusic.TimelineStart - targetTime).Duration();
+            if (diffBgStart < minDiff)
+            {
+                minDiff = diffBgStart;
+                bestSnap = project.BackgroundMusic.TimelineStart;
+            }
+
+            var diffBgEnd = (project.BackgroundMusic.TimelineEnd - targetTime).Duration();
+            if (diffBgEnd < minDiff)
+            {
+                minDiff = diffBgEnd;
+                bestSnap = project.BackgroundMusic.TimelineEnd;
+            }
+        }
+
         return bestSnap;
     }
 
@@ -251,6 +269,75 @@ public class TimelineEngine
         double trackVol = track?.Volume ?? 1.0;
         double fadeMultiplier = ComputeAudioFadeMultiplier(clip, playhead);
         double effectiveVolume = Math.Clamp(clip.Volume * trackVol * masterVolume * fadeMultiplier, 0.0, 1.0);
+        return (effectiveVolume, false);
+    }
+
+    /// <summary>
+    /// Computes the effective end time of project background music on the timeline.
+    /// If the music is longer than the project's video/content, it stops at the project end;
+    /// if shorter, it ends at TimelineEnd leaving the remaining video tail silent.
+    /// </summary>
+    public static TimeSpan GetEffectiveBackgroundMusicEnd(BackgroundMusic music, TimeSpan projectContentDuration)
+    {
+        if (projectContentDuration > TimeSpan.Zero && music.TimelineEnd > projectContentDuration)
+        {
+            return projectContentDuration;
+        }
+        return music.TimelineEnd;
+    }
+
+    /// <summary>
+    /// Computes the fade-in / fade-out envelope multiplier (0.0 to 1.0) for project background music.
+    /// </summary>
+    public static double ComputeBackgroundMusicFadeMultiplier(
+        BackgroundMusic music,
+        TimeSpan effectiveEnd,
+        TimeSpan playhead)
+    {
+        if (effectiveEnd <= music.TimelineStart)
+            return 0.0;
+
+        double elapsed = (playhead - music.TimelineStart).TotalSeconds;
+        double remaining = (effectiveEnd - playhead).TotalSeconds;
+        double mult = 1.0;
+
+        if (music.FadeInSeconds > 0.01 && elapsed < music.FadeInSeconds)
+        {
+            mult = Math.Min(mult, Math.Clamp(elapsed / music.FadeInSeconds, 0.0, 1.0));
+        }
+
+        if (music.FadeOutSeconds > 0.01 && remaining < music.FadeOutSeconds)
+        {
+            mult = Math.Min(mult, Math.Clamp(remaining / music.FadeOutSeconds, 0.0, 1.0));
+        }
+
+        return mult;
+    }
+
+    /// <summary>
+    /// Computes preview playback volume and mute state for project-wide background music,
+    /// completely independent of individual clip and audio-track levels.
+    /// </summary>
+    public static (double Volume, bool IsMuted) ComputeBackgroundMusicPreviewAudio(
+        BackgroundMusic? music,
+        TimeSpan projectContentDuration,
+        double masterVolume,
+        bool isMasterMuted,
+        TimeSpan playhead)
+    {
+        if (music == null || isMasterMuted || music.IsMuted)
+        {
+            return (0.0, true);
+        }
+
+        var effectiveEnd = GetEffectiveBackgroundMusicEnd(music, projectContentDuration);
+        if (playhead < music.TimelineStart || playhead >= effectiveEnd)
+        {
+            return (0.0, true);
+        }
+
+        double fadeMultiplier = ComputeBackgroundMusicFadeMultiplier(music, effectiveEnd, playhead);
+        double effectiveVolume = Math.Clamp(music.Volume * masterVolume * fadeMultiplier, 0.0, 1.0);
         return (effectiveVolume, false);
     }
 }

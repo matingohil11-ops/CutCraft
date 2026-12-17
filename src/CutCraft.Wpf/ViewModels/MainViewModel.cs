@@ -51,6 +51,9 @@ public partial class MainViewModel : ObservableObject
     {
         AttachProjectTrackListeners(value);
         OnPropertyChanged(nameof(IsMasterMuted));
+        OnPropertyChanged(nameof(MasterVolume));
+        SyncBackgroundMusicEditorFields();
+        NotifyBackgroundMusicPropertiesChanged();
     }
 
     [ObservableProperty]
@@ -187,6 +190,57 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private double _activeAudioSpeed = 1.0;
 
+    [ObservableProperty]
+    private string? _activeBackgroundMusicPath;
+
+    [ObservableProperty]
+    private TimeSpan _activeBackgroundMusicPosition = TimeSpan.Zero;
+
+    [ObservableProperty]
+    private double _activeBackgroundMusicVolume = 1.0;
+
+    [ObservableProperty]
+    private bool _activeBackgroundMusicIsMuted = true;
+
+    [ObservableProperty]
+    private double _activeBackgroundMusicSpeed = 1.0;
+
+    public BackgroundMusic? CurrentBackgroundMusic => CurrentProject.BackgroundMusic;
+    public bool HasBackgroundMusic => CurrentProject.BackgroundMusic != null;
+
+    public string BackgroundMusicAccessibleSummary =>
+        TimelineAccessibilityNotifier.FormatBackgroundMusicSummary(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration);
+
+    public string BackgroundMusicTailNotice
+    {
+        get
+        {
+            var bg = CurrentProject.BackgroundMusic;
+            if (bg == null) return string.Empty;
+            var contentDur = CurrentProject.ContentDuration;
+            if (contentDur <= TimeSpan.Zero) return string.Empty;
+            if (bg.TimelineStart >= contentDur)
+                return "Music starts after the video ends (silent during video).";
+            if (bg.TimelineEnd < contentDur)
+                return $"Video is longer than music by {(contentDur - bg.TimelineEnd).TotalSeconds:F1}s — remaining tail stays silent.";
+            if (bg.TimelineEnd > contentDur)
+                return $"Music extends past video end — playback and export stop/fade at {contentDur.TotalSeconds:F1}s.";
+            return "Music matches project video length.";
+        }
+    }
+
+    [ObservableProperty]
+    private double _backgroundMusicEditorStartSeconds;
+
+    [ObservableProperty]
+    private double _backgroundMusicEditorInSeconds;
+
+    [ObservableProperty]
+    private double _backgroundMusicEditorOutSeconds;
+
+    private BackgroundMusic? _attachedBackgroundMusic;
+    private bool _suppressBackgroundMusicPropertyAnnouncement;
+
     public bool IsMasterMuted
     {
         get => CurrentProject.IsMasterMuted;
@@ -198,6 +252,53 @@ public partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsMasterMuted));
             }
         }
+    }
+
+    public double MasterVolume
+    {
+        get => CurrentProject.MasterVolume;
+        set
+        {
+            var clamped = Math.Clamp(Math.Round(value * 100.0) / 100.0, 0.0, 1.0);
+            if (Math.Abs(CurrentProject.MasterVolume - clamped) < 0.001) return;
+            CurrentProject.MasterVolume = clamped;
+            CurrentProject.IsDirty = true;
+            OnPropertyChanged(nameof(MasterVolume));
+            UpdatePlaybackState(IsPlaying);
+            CrashLogger.LogInfo($"[Audio] Master volume changed to {clamped:P0} (IsMasterMuted={IsMasterMuted})");
+            Notifier.AnnounceVolumeChanged("Master", clamped);
+        }
+    }
+
+    public BackgroundMusicFadeSpeed BackgroundMusicFadeInSpeed
+    {
+        get => BackgroundMusic.SecondsToFadeSpeed(CurrentProject.BackgroundMusic?.FadeInSeconds ?? BackgroundMusic.MediumFadeSeconds);
+        set => ApplyBackgroundMusicFadeSpeed(isFadeIn: true, value);
+    }
+
+    public BackgroundMusicFadeSpeed BackgroundMusicFadeOutSpeed
+    {
+        get => BackgroundMusic.SecondsToFadeSpeed(CurrentProject.BackgroundMusic?.FadeOutSeconds ?? BackgroundMusic.MediumFadeSeconds);
+        set => ApplyBackgroundMusicFadeSpeed(isFadeIn: false, value);
+    }
+
+    private void ApplyBackgroundMusicFadeSpeed(bool isFadeIn, BackgroundMusicFadeSpeed speed)
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null) return;
+
+        double targetSeconds = BackgroundMusic.FadeSpeedToSeconds(speed);
+        double currentSeconds = isFadeIn ? bg.FadeInSeconds : bg.FadeOutSeconds;
+        if (Math.Abs(currentSeconds - targetSeconds) < 0.01) return;
+
+        double fadeIn = isFadeIn ? targetSeconds : bg.FadeInSeconds;
+        double fadeOut = isFadeIn ? bg.FadeOutSeconds : targetSeconds;
+        string edge = isFadeIn ? "fade in" : "fade out";
+        string speedName = BackgroundMusic.FadeSpeedToDisplayName(speed);
+        string announcement = $"Background music '{bg.Name}' {edge} set to {speedName} ({targetSeconds:F1} seconds).";
+
+        ExecuteBackgroundMusicCommand(new SetBackgroundMusicFadeCommand(bg, fadeIn, fadeOut, announcement));
+        OnPropertyChanged(isFadeIn ? nameof(BackgroundMusicFadeInSpeed) : nameof(BackgroundMusicFadeOutSpeed));
     }
 
     [ObservableProperty]
@@ -516,6 +617,7 @@ public partial class MainViewModel : ObservableObject
 
     public event Action<string?, TimeSpan, bool>? PreviewStateChanged;
     public event Action<string?, TimeSpan, bool>? AudioPreviewStateChanged;
+    public event Action<string?, TimeSpan, bool>? BackgroundMusicPreviewStateChanged;
 
     public MainViewModel()
     {
@@ -679,9 +781,15 @@ public partial class MainViewModel : ObservableObject
             {
                 PreviewOverlayMessage = $"Audio Track Active: {audioClip.Name}";
             }
+            else if (CurrentProject.BackgroundMusic != null &&
+                     PlayheadPosition >= CurrentProject.BackgroundMusic.TimelineStart &&
+                     PlayheadPosition < TimelineEngine.GetEffectiveBackgroundMusicEnd(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration))
+            {
+                PreviewOverlayMessage = $"Background Music Active: {CurrentProject.BackgroundMusic.Name}";
+            }
             else
             {
-                PreviewOverlayMessage = CurrentProject.Tracks.Any(t => t.Clips.Count > 0)
+                PreviewOverlayMessage = (CurrentProject.Tracks.Any(t => t.Clips.Count > 0) || CurrentProject.BackgroundMusic != null)
                     ? "No media at current playhead position"
                     : "CutCraft Video Preview Screen (Import media to begin)";
             }
@@ -705,6 +813,40 @@ public partial class MainViewModel : ObservableObject
             ActiveAudioSpeed = 1.0;
             ActiveAudioIsMuted = true;
             ActiveAudioVolume = 0.0;
+        }
+
+        // Project-wide background music (separate MediaElement & volume envelope)
+        var bgMusic = CurrentProject.BackgroundMusic;
+        if (bgMusic != null && !string.IsNullOrEmpty(bgMusic.AssetPath))
+        {
+            var effectiveEnd = TimelineEngine.GetEffectiveBackgroundMusicEnd(bgMusic, CurrentProject.ContentDuration);
+            if (PlayheadPosition >= bgMusic.TimelineStart && PlayheadPosition < effectiveEnd)
+            {
+                ActiveBackgroundMusicPath = bgMusic.AssetPath;
+                var relBgSec = (PlayheadPosition - bgMusic.TimelineStart).TotalSeconds;
+                ActiveBackgroundMusicPosition = bgMusic.InPoint + TimeSpan.FromSeconds(relBgSec);
+                ActiveBackgroundMusicSpeed = Math.Clamp(PlaybackSpeed, 0.1, 8.0);
+                var (bgVol, bgMuted) = TimelineEngine.ComputeBackgroundMusicPreviewAudio(
+                    bgMusic, CurrentProject.ContentDuration, CurrentProject.MasterVolume, IsMasterMuted, PlayheadPosition);
+                ActiveBackgroundMusicIsMuted = bgMuted;
+                ActiveBackgroundMusicVolume = bgVol;
+            }
+            else
+            {
+                ActiveBackgroundMusicPath = null;
+                ActiveBackgroundMusicPosition = TimeSpan.Zero;
+                ActiveBackgroundMusicSpeed = 1.0;
+                ActiveBackgroundMusicIsMuted = true;
+                ActiveBackgroundMusicVolume = 0.0;
+            }
+        }
+        else
+        {
+            ActiveBackgroundMusicPath = null;
+            ActiveBackgroundMusicPosition = TimeSpan.Zero;
+            ActiveBackgroundMusicSpeed = 1.0;
+            ActiveBackgroundMusicIsMuted = true;
+            ActiveBackgroundMusicVolume = 0.0;
         }
 
         // Active subtitle caption
@@ -872,6 +1014,7 @@ public partial class MainViewModel : ObservableObject
 
         PreviewStateChanged?.Invoke(ActiveVideoPath, ActiveVideoPosition, isPlaying);
         AudioPreviewStateChanged?.Invoke(ActiveAudioPath, ActiveAudioPosition, isPlaying);
+        BackgroundMusicPreviewStateChanged?.Invoke(ActiveBackgroundMusicPath, ActiveBackgroundMusicPosition, isPlaying);
     }
 
     public static double ComputeAudioFadeMultiplier(Clip clip, TimeSpan playhead)
@@ -968,21 +1111,124 @@ public partial class MainViewModel : ObservableObject
     private void AttachProjectTrackListeners(Project? project)
     {
         if (project == null) return;
+        project.PropertyChanged += Project_PropertyChanged;
         project.Tracks.CollectionChanged += CurrentProjectTracks_CollectionChanged;
         foreach (var track in project.Tracks)
         {
             track.PropertyChanged += Track_PropertyChanged;
         }
+        AttachBackgroundMusicListener(project.BackgroundMusic);
     }
 
     private void DetachProjectTrackListeners(Project? project)
     {
         if (project == null) return;
+        project.PropertyChanged -= Project_PropertyChanged;
         project.Tracks.CollectionChanged -= CurrentProjectTracks_CollectionChanged;
         foreach (var track in project.Tracks)
         {
             track.PropertyChanged -= Track_PropertyChanged;
         }
+        AttachBackgroundMusicListener(null);
+    }
+
+    private void Project_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Project.BackgroundMusic))
+        {
+            AttachBackgroundMusicListener(CurrentProject.BackgroundMusic);
+            SyncBackgroundMusicEditorFields();
+            NotifyBackgroundMusicPropertiesChanged();
+            UpdatePlaybackState(IsPlaying);
+        }
+        else if (e.PropertyName == nameof(Project.Duration))
+        {
+            NotifyBackgroundMusicPropertiesChanged();
+        }
+    }
+
+    private void AttachBackgroundMusicListener(BackgroundMusic? music)
+    {
+        if (ReferenceEquals(_attachedBackgroundMusic, music)) return;
+        if (_attachedBackgroundMusic != null)
+        {
+            _attachedBackgroundMusic.PropertyChanged -= BackgroundMusic_PropertyChanged;
+        }
+        _attachedBackgroundMusic = music;
+        if (_attachedBackgroundMusic != null)
+        {
+            _attachedBackgroundMusic.PropertyChanged += BackgroundMusic_PropertyChanged;
+        }
+    }
+
+    private void BackgroundMusic_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is not BackgroundMusic music) return;
+
+        if (e.PropertyName is nameof(BackgroundMusic.Name) or nameof(BackgroundMusic.TimelineStart)
+            or nameof(BackgroundMusic.InPoint) or nameof(BackgroundMusic.OutPoint)
+            or nameof(BackgroundMusic.Volume) or nameof(BackgroundMusic.IsMuted)
+            or nameof(BackgroundMusic.FadeInSeconds) or nameof(BackgroundMusic.FadeOutSeconds))
+        {
+            CurrentProject.IsDirty = true;
+        }
+
+        SyncBackgroundMusicEditorFields();
+        NotifyBackgroundMusicPropertiesChanged();
+
+        if (e.PropertyName is nameof(BackgroundMusic.TimelineStart) or nameof(BackgroundMusic.InPoint)
+            or nameof(BackgroundMusic.OutPoint) or nameof(BackgroundMusic.TimelineDuration) or nameof(BackgroundMusic.TimelineEnd))
+        {
+            RefreshProjectTimelineState();
+        }
+        else if (e.PropertyName is nameof(BackgroundMusic.Volume) or nameof(BackgroundMusic.IsMuted)
+                 or nameof(BackgroundMusic.FadeInSeconds) or nameof(BackgroundMusic.FadeOutSeconds))
+        {
+            UpdatePlaybackState(IsPlaying);
+            if (!_suppressBackgroundMusicPropertyAnnouncement)
+            {
+                if (e.PropertyName == nameof(BackgroundMusic.Volume))
+                {
+                    CrashLogger.LogInfo($"[Audio] Background music '{music.Name}' volume changed to {music.Volume:P0}");
+                    Notifier.AnnounceVolumeChanged($"Background music '{music.Name}'", music.Volume);
+                }
+                else if (e.PropertyName == nameof(BackgroundMusic.IsMuted))
+                {
+                    CrashLogger.LogInfo($"[Audio] Background music '{music.Name}' IsMuted changed to {music.IsMuted}");
+                    Notifier.AnnounceMuteChanged($"Background music '{music.Name}'", music.IsMuted);
+                }
+                else if (e.PropertyName is nameof(BackgroundMusic.FadeInSeconds) or nameof(BackgroundMusic.FadeOutSeconds))
+                {
+                    Notifier.Announce(TimelineAccessibilityNotifier.FormatBackgroundMusicFadesChanged(music));
+                }
+            }
+        }
+    }
+
+    private void SyncBackgroundMusicEditorFields()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            BackgroundMusicEditorStartSeconds = 0.0;
+            BackgroundMusicEditorInSeconds = 0.0;
+            BackgroundMusicEditorOutSeconds = 0.0;
+            return;
+        }
+
+        BackgroundMusicEditorStartSeconds = Math.Round(bg.TimelineStart.TotalSeconds, 2);
+        BackgroundMusicEditorInSeconds = Math.Round(bg.InPoint.TotalSeconds, 2);
+        BackgroundMusicEditorOutSeconds = Math.Round(bg.OutPoint.TotalSeconds, 2);
+    }
+
+    private void NotifyBackgroundMusicPropertiesChanged()
+    {
+        OnPropertyChanged(nameof(CurrentBackgroundMusic));
+        OnPropertyChanged(nameof(HasBackgroundMusic));
+        OnPropertyChanged(nameof(BackgroundMusicAccessibleSummary));
+        OnPropertyChanged(nameof(BackgroundMusicTailNotice));
+        OnPropertyChanged(nameof(BackgroundMusicFadeInSpeed));
+        OnPropertyChanged(nameof(BackgroundMusicFadeOutSpeed));
     }
 
     private void CurrentProjectTracks_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -1054,6 +1300,7 @@ public partial class MainViewModel : ObservableObject
         var updated = Math.Clamp(Math.Round((CurrentProject.MasterVolume + delta) * 100.0) / 100.0, 0.0, 1.0);
         CurrentProject.MasterVolume = updated;
         CurrentProject.IsDirty = true;
+        OnPropertyChanged(nameof(MasterVolume));
         if (delta > 0 && IsMasterMuted)
         {
             IsMasterMuted = false;
@@ -1605,6 +1852,8 @@ public partial class MainViewModel : ObservableObject
         SubtitleValidationSummary = "";
         SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
         CurrentProject.NotifyDurationChanged();
+        SyncBackgroundMusicEditorFields();
+        NotifyBackgroundMusicPropertiesChanged();
         UpdatePlaybackState(false);
         Notifier.Announce($"Restored autosaved project '{CurrentProject.Name}'.");
     }
@@ -1633,6 +1882,8 @@ public partial class MainViewModel : ObservableObject
         SubtitleValidationSummary = "";
         SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
         CurrentProject.NotifyDurationChanged();
+        SyncBackgroundMusicEditorFields();
+        NotifyBackgroundMusicPropertiesChanged();
         UpdatePlaybackState(false);
         Notifier.Announce("Created new project.");
     }
@@ -1663,6 +1914,8 @@ public partial class MainViewModel : ObservableObject
             SubtitleValidationSummary = "";
             SelectedTrack = CurrentProject.Tracks.FirstOrDefault();
             CurrentProject.NotifyDurationChanged();
+            SyncBackgroundMusicEditorFields();
+            NotifyBackgroundMusicPropertiesChanged();
             UpdatePlaybackState(false);
             Notifier.Announce($"Loaded project {CurrentProject.Name}");
         }
@@ -1813,6 +2066,344 @@ public partial class MainViewModel : ObservableObject
             UpdatePlaybackState(IsPlaying);
         }
     }
+
+    #region Project Background Music
+
+    [RelayCommand]
+    public async Task ImportBackgroundMusicAsync(string filePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !MediaFormats.IsProjectMusicExtension(filePath))
+            {
+                Notifier.Announce("Unsupported background music format. Please select an MP3, WAV, or M4A audio file.");
+                return;
+            }
+
+            if (!File.Exists(filePath))
+            {
+                Notifier.Announce("Background music file not found.");
+                return;
+            }
+
+            Notifier.Announce($"Importing background music {Path.GetFileName(filePath)}...");
+            var asset = await _mediaAnalyzer.AnalyzeAssetAsync(filePath);
+
+            if (!CurrentProject.MediaLibrary.Any(a => string.Equals(a.FilePath, asset.FilePath, StringComparison.OrdinalIgnoreCase)))
+            {
+                CurrentProject.MediaLibrary.Add(asset);
+            }
+
+            var initialDuration = asset.Duration > TimeSpan.Zero ? asset.Duration : TimeSpan.FromSeconds(30);
+            var music = new BackgroundMusic
+            {
+                Name = asset.Name,
+                AssetId = asset.Id,
+                AssetPath = asset.FilePath,
+                SourceDuration = asset.Duration,
+                InPoint = TimeSpan.Zero,
+                OutPoint = initialDuration,
+                TimelineStart = TimeSpan.Zero,
+                Volume = 1.0,
+                IsMuted = false,
+                FadeInSeconds = BackgroundMusic.MediumFadeSeconds,
+                FadeOutSeconds = BackgroundMusic.MediumFadeSeconds
+            };
+
+            ExecuteBackgroundMusicCommand(new SetBackgroundMusicCommand(CurrentProject, music));
+            RefreshProjectTimelineState();
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogError($"Failed to import background music '{filePath}'", ex);
+            Notifier.Announce($"Failed to import background music: {ex.Message}");
+        }
+    }
+
+    public void SyncBackgroundMusicDuration(TimeSpan naturalDuration)
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null || naturalDuration <= TimeSpan.Zero) return;
+
+        if (bg.SourceDuration == TimeSpan.Zero)
+        {
+            bg.SourceDuration = naturalDuration;
+            if (bg.InPoint == TimeSpan.Zero && (bg.OutPoint == TimeSpan.FromSeconds(30) || bg.OutPoint == TimeSpan.FromSeconds(10)))
+            {
+                bg.OutPoint = naturalDuration;
+            }
+            SyncBackgroundMusicEditorFields();
+            NotifyBackgroundMusicPropertiesChanged();
+            RefreshProjectTimelineState();
+        }
+    }
+
+    [RelayCommand]
+    public void RemoveBackgroundMusic()
+    {
+        if (CurrentProject.BackgroundMusic == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new SetBackgroundMusicCommand(CurrentProject, null));
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void MoveBackgroundMusicToPlayhead()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new MoveBackgroundMusicCommand(bg, PlayheadPosition));
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void NudgeBackgroundMusicEarlier()
+    {
+        NudgeBackgroundMusic(-0.5);
+    }
+
+    [RelayCommand]
+    public void NudgeBackgroundMusicLater()
+    {
+        NudgeBackgroundMusic(0.5);
+    }
+
+    public void NudgeBackgroundMusic(double deltaSeconds)
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        var target = bg.TimelineStart + TimeSpan.FromSeconds(deltaSeconds);
+        if (target < TimeSpan.Zero) target = TimeSpan.Zero;
+        ExecuteBackgroundMusicCommand(new MoveBackgroundMusicCommand(bg, target));
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void TrimBackgroundMusicStartAtPlayhead()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        if (PlayheadPosition <= bg.TimelineStart || PlayheadPosition >= bg.TimelineEnd)
+        {
+            Notifier.Announce("Playhead must be inside background music to trim start.");
+            return;
+        }
+
+        var delta = PlayheadPosition - bg.TimelineStart;
+        var newIn = bg.InPoint + delta;
+        if (bg.OutPoint - newIn < TimeSpan.FromMilliseconds(100))
+        {
+            Notifier.Announce("Background music must remain at least 0.1 seconds long.");
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new TrimBackgroundMusicCommand(bg, newIn, bg.OutPoint, PlayheadPosition, "start"));
+        _audioCues.PlayCutCue();
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void TrimBackgroundMusicEndAtPlayhead()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        if (PlayheadPosition <= bg.TimelineStart || PlayheadPosition >= bg.TimelineEnd)
+        {
+            Notifier.Announce("Playhead must be inside background music to trim end.");
+            return;
+        }
+
+        var delta = PlayheadPosition - bg.TimelineStart;
+        var newOut = bg.InPoint + delta;
+        if (newOut - bg.InPoint < TimeSpan.FromMilliseconds(100))
+        {
+            Notifier.Announce("Background music must remain at least 0.1 seconds long.");
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new TrimBackgroundMusicCommand(bg, bg.InPoint, newOut, bg.TimelineStart, "end"));
+        _audioCues.PlayCutCue();
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void ResetBackgroundMusicTrim()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        var fullOut = bg.SourceDuration > TimeSpan.Zero ? bg.SourceDuration : bg.OutPoint;
+        ExecuteBackgroundMusicCommand(new TrimBackgroundMusicCommand(bg, TimeSpan.Zero, fullOut, bg.TimelineStart, "full length"));
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void ApplyBackgroundMusicTiming()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        double startSec = double.IsFinite(BackgroundMusicEditorStartSeconds) ? Math.Max(0.0, BackgroundMusicEditorStartSeconds) : 0.0;
+        double inSec = double.IsFinite(BackgroundMusicEditorInSeconds) ? Math.Max(0.0, BackgroundMusicEditorInSeconds) : 0.0;
+        double outSec = double.IsFinite(BackgroundMusicEditorOutSeconds) ? Math.Max(inSec + 0.1, BackgroundMusicEditorOutSeconds) : inSec + 0.1;
+
+        if (bg.SourceDuration > TimeSpan.Zero && outSec > bg.SourceDuration.TotalSeconds)
+        {
+            outSec = bg.SourceDuration.TotalSeconds;
+            if (inSec >= outSec)
+            {
+                inSec = Math.Max(0.0, outSec - 0.1);
+            }
+        }
+
+        var newStart = TimeSpan.FromSeconds(startSec);
+        var newIn = TimeSpan.FromSeconds(inSec);
+        var newOut = TimeSpan.FromSeconds(outSec);
+
+        ExecuteBackgroundMusicCommand(new TrimBackgroundMusicCommand(bg, newIn, newOut, newStart, "timing"));
+        RefreshProjectTimelineState();
+    }
+
+    [RelayCommand]
+    public void IncreaseBackgroundMusicVolume()
+    {
+        AdjustBackgroundMusicVolume(0.10);
+    }
+
+    [RelayCommand]
+    public void DecreaseBackgroundMusicVolume()
+    {
+        AdjustBackgroundMusicVolume(-0.10);
+    }
+
+    private void AdjustBackgroundMusicVolume(double delta)
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        var updated = Math.Clamp(Math.Round((bg.Volume + delta) * 100.0) / 100.0, 0.0, 1.0);
+        bool shouldUnmute = delta > 0 && bg.IsMuted;
+
+        if (Math.Abs(updated - bg.Volume) < 0.001 && !shouldUnmute)
+        {
+            Notifier.AnnounceVolumeChanged($"Background music '{bg.Name}'", bg.Volume);
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new ChangeBackgroundMusicVolumeCommand(bg, updated, unmute: shouldUnmute));
+    }
+
+    [RelayCommand]
+    public void ToggleMuteBackgroundMusic()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded.");
+            return;
+        }
+
+        ExecuteBackgroundMusicCommand(new ToggleBackgroundMusicMuteCommand(bg));
+    }
+
+    [RelayCommand]
+    public void SetBackgroundMusicFade(Tuple<double, double> fades)
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null) return;
+        ExecuteBackgroundMusicCommand(new SetBackgroundMusicFadeCommand(bg, fades.Item1, fades.Item2));
+    }
+
+    [RelayCommand]
+    public void CycleBackgroundMusicFadeInSpeed()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded. Press Ctrl+B to import MP3, WAV, or M4A background music.");
+            return;
+        }
+
+        var next = BackgroundMusic.NextFadeSpeed(BackgroundMusic.SecondsToFadeSpeed(bg.FadeInSeconds));
+        ApplyBackgroundMusicFadeSpeed(isFadeIn: true, next);
+    }
+
+    [RelayCommand]
+    public void CycleBackgroundMusicFadeOutSpeed()
+    {
+        var bg = CurrentProject.BackgroundMusic;
+        if (bg == null)
+        {
+            Notifier.Announce("No background music loaded. Press Ctrl+B to import MP3, WAV, or M4A background music.");
+            return;
+        }
+
+        var next = BackgroundMusic.NextFadeSpeed(BackgroundMusic.SecondsToFadeSpeed(bg.FadeOutSeconds));
+        ApplyBackgroundMusicFadeSpeed(isFadeIn: false, next);
+    }
+
+    [RelayCommand]
+    public void AnnounceBackgroundMusicStatus()
+    {
+        if (CurrentProject.BackgroundMusic == null)
+        {
+            Notifier.Announce("No background music loaded. Press Ctrl+B to import MP3, WAV, or M4A background music.");
+            return;
+        }
+
+        Notifier.AnnounceBackgroundMusicStatus(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration);
+    }
+
+    private void ExecuteBackgroundMusicCommand(ICommand command)
+    {
+        _suppressBackgroundMusicPropertyAnnouncement = true;
+        try
+        {
+            CommandManager.Execute(command);
+        }
+        finally
+        {
+            _suppressBackgroundMusicPropertyAnnouncement = false;
+        }
+    }
+
+    #endregion
 
     [RelayCommand]
     public async Task AddMusicAtPlayheadAsync(string filePath)
@@ -2519,6 +3110,8 @@ public partial class MainViewModel : ObservableObject
         {
             OnSelectedOverlayChanged(SelectedOverlay);
         }
+        SyncBackgroundMusicEditorFields();
+        NotifyBackgroundMusicPropertiesChanged();
     }
 
     [RelayCommand]

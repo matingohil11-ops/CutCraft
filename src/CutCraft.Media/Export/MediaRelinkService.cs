@@ -99,6 +99,32 @@ public static class MediaRelinkService
             }
         }
 
+        if (project.BackgroundMusic != null &&
+            (string.IsNullOrWhiteSpace(project.BackgroundMusic.AssetPath) || !File.Exists(project.BackgroundMusic.AssetPath)))
+        {
+            var bg = project.BackgroundMusic;
+            var targetFileName = !string.IsNullOrWhiteSpace(bg.AssetPath)
+                ? Path.GetFileName(bg.AssetPath)
+                : Path.GetFileName(bg.Name);
+
+            if (!string.IsNullOrWhiteSpace(targetFileName) &&
+                filesByName.TryGetValue(targetFileName, out var resolvedPath))
+            {
+                var oldPath = bg.AssetPath;
+                bg.AssetPath = resolvedPath;
+
+                foreach (var asset in project.MediaLibrary.Where(a =>
+                             (!string.IsNullOrEmpty(bg.AssetId) && a.Id == bg.AssetId) ||
+                             (!string.IsNullOrEmpty(oldPath) && string.Equals(a.FilePath, oldPath, StringComparison.OrdinalIgnoreCase))))
+                {
+                    asset.FilePath = resolvedPath;
+                }
+
+                relinkedCount++;
+                relinkedFiles.Add(resolvedPath);
+            }
+        }
+
         foreach (var asset in project.MediaLibrary)
         {
             if (!string.IsNullOrWhiteSpace(asset.FilePath) && File.Exists(asset.FilePath))
