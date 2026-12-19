@@ -155,21 +155,6 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             {
                 asset.Duration = TimeSpan.FromSeconds(5);
             }
-
-            // Universal NAudio MediaFoundation fallback for all other container formats
-            if (asset.Duration == TimeSpan.Zero && asset.Type != AssetType.Image)
-            {
-                try
-                {
-                    using var mfReader = new NAudio.Wave.MediaFoundationReader(filePath);
-                    if (mfReader.TotalTime > TimeSpan.Zero)
-                    {
-                        asset.Duration = mfReader.TotalTime;
-                        asset.HasAudio = true;
-                    }
-                }
-                catch { }
-            }
         }
         catch
         {
