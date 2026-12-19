@@ -39,3 +39,22 @@ jobs:
     - name: Bundle FFmpeg, FFprobe & License
       run: |
         .\scripts\bundle-ffmpeg.ps1 -DestinationDir publish/win-x64
+
+  build-linux:
+    name: Build & Test Core/Media (.NET 10 on Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Setup .NET 10 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Build CutCraft.Media (Release)
+      run: dotnet build src/CutCraft.Media/CutCraft.Media.csproj -c Release
+
+    - name: Run Unit Tests (Release)
+      run: dotnet test tests/CutCraft.Core.Tests/CutCraft.Core.Tests.csproj -c Release
