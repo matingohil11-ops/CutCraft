@@ -1,5 +1,6 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
-using NAudio.Wave;
 
 namespace CutCraft.Media.Audio;
 
@@ -12,7 +13,7 @@ public class WaveformPoint
 public class WaveformGenerator
 {
     /// <summary>
-    /// Generates normalized audio peak points (-1.0 to 1.0) for visual waveform rendering in WPF.
+    /// Generates normalized audio peak points (-1.0 to 1.0) for visual waveform rendering.
     /// </summary>
     public static async Task<List<WaveformPoint>> GenerateWaveformDataAsync(string audioOrVideoFilePath, int targetPointCount = 1000, CancellationToken ct = default)
     {
@@ -23,26 +24,92 @@ public class WaveformGenerator
 
             try
             {
-                using var reader = new MediaFoundationReader(audioOrVideoFilePath);
-                var sampleProvider = reader.ToSampleProvider();
-                int channels = Math.Max(1, sampleProvider.WaveFormat.Channels);
-                int bytesPerSample = Math.Max(1, reader.WaveFormat.BitsPerSample / 8);
-                long totalFrames = reader.Length / (bytesPerSample * channels);
+                var ffmpegPath = FFmpegToolLocator.ResolveToolPath(null, "ffmpeg");
+                var psi = new ProcessStartInfo
+                {
+                    FileName = ffmpegPath,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                psi.ArgumentList.Add("-v");
+                psi.ArgumentList.Add("error");
+                psi.ArgumentList.Add("-i");
+                psi.ArgumentList.Add(audioOrVideoFilePath);
+                psi.ArgumentList.Add("-vn");
+                psi.ArgumentList.Add("-ac");
+                psi.ArgumentList.Add("1");
+                psi.ArgumentList.Add("-ar");
+                psi.ArgumentList.Add("8000");
+                psi.ArgumentList.Add("-f");
+                psi.ArgumentList.Add("s16le");
+                psi.ArgumentList.Add("-");
 
-                int framesPerPoint = Math.Max(1, (int)(totalFrames / Math.Max(1, targetPointCount)));
-                float[] buffer = new float[Math.Min(framesPerPoint * channels, 1024 * 1024)];
+                using var process = Process.Start(psi)
+                    ?? throw new InvalidOperationException("Failed to start ffmpeg process.");
 
-                int samplesRead;
-                while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+                using var cancelRegistration = ct.Register(() =>
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                            process.Kill(entireProcessTree: true);
+                    }
+                    catch { }
+                });
+
+                var stderrTask = process.StandardError.ReadToEndAsync();
+                using var pcmStream = new MemoryStream();
+                var readBuffer = new byte[8192];
+                int bytesRead;
+
+                while ((bytesRead = process.StandardOutput.BaseStream.Read(readBuffer, 0, readBuffer.Length)) > 0)
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            if (!process.HasExited)
+                                process.Kill(entireProcessTree: true);
+                        }
+                        catch { }
+                        return points;
+                    }
+
+                    pcmStream.Write(readBuffer, 0, bytesRead);
+                }
+
+                process.WaitForExit();
+                var stderr = stderrTask.GetAwaiter().GetResult();
+
+                if (ct.IsCancellationRequested)
+                    return points;
+
+                if (process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"ffmpeg exited with code {process.ExitCode}: {stderr.Trim()}");
+                }
+
+                int totalSamples = (int)(pcmStream.Length / 2);
+                if (totalSamples == 0)
+                    return points;
+
+                int samplesPerPoint = Math.Max(1, totalSamples / Math.Max(1, targetPointCount));
+                var pcmBytes = pcmStream.GetBuffer();
+
+                for (int offset = 0; offset < totalSamples; offset += samplesPerPoint)
                 {
                     if (ct.IsCancellationRequested) break;
 
+                    int end = Math.Min(totalSamples, offset + samplesPerPoint);
                     float max = float.MinValue;
                     float min = float.MaxValue;
 
-                    for (int i = 0; i < samplesRead; i++)
+                    for (int i = offset; i < end; i++)
                     {
-                        var sample = buffer[i];
+                        short raw = BinaryPrimitives.ReadInt16LittleEndian(pcmBytes.AsSpan(i * 2, 2));
+                        float sample = raw / 32768f;
                         if (sample > max) max = sample;
                         if (sample < min) min = sample;
                     }
@@ -55,7 +122,7 @@ public class WaveformGenerator
             }
             catch
             {
-                // Fallback: generate placeholder waveform if reader can't decode audio directly
+                // Fallback: generate placeholder waveform if ffmpeg can't decode audio directly
                 for (int i = 0; i < targetPointCount; i++)
                 {
                     float val = (float)(Math.Sin(i * 0.1) * 0.5);
