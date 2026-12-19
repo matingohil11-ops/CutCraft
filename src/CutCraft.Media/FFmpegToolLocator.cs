@@ -14,12 +14,15 @@ public sealed class FFmpegAvailabilityStatus
     {
         get
         {
+            var ffmpegName = FFmpegToolLocator.FormatToolName("ffmpeg");
+            var ffprobeName = FFmpegToolLocator.FormatToolName("ffprobe");
+
             if (!HasFfmpeg && !HasFfprobe)
-                return "ffmpeg.exe and ffprobe.exe";
+                return $"{ffmpegName} and {ffprobeName}";
             if (!HasFfmpeg)
-                return "ffmpeg.exe";
+                return ffmpegName;
             if (!HasFfprobe)
-                return "ffprobe.exe";
+                return ffprobeName;
             return string.Empty;
         }
     }
@@ -27,6 +30,18 @@ public sealed class FFmpegAvailabilityStatus
 
 public static class FFmpegToolLocator
 {
+    internal static string FormatToolName(string toolName)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return toolName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? toolName
+                : $"{toolName}.exe";
+        }
+
+        return toolName;
+    }
+
     public static string ResolveToolPath(string? configuredPath, string toolName)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath) &&
@@ -46,9 +61,7 @@ public static class FFmpegToolLocator
         IEnumerable<string>? additionalSearchDirs = null,
         bool includeCommonDirs = true)
     {
-        var exeName = toolName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            ? toolName
-            : $"{toolName}.exe";
+        var exeName = FormatToolName(toolName);
 
         if (!string.IsNullOrWhiteSpace(configuredPath) &&
             !string.Equals(configuredPath, toolName, StringComparison.OrdinalIgnoreCase) &&
@@ -85,13 +98,36 @@ public static class FFmpegToolLocator
 
         if (includeCommonDirs)
         {
-            candidateDirs.AddRange(new[]
+            if (OperatingSystem.IsWindows())
             {
-                @"C:\ffmpeg\bin",
-                @"C:\Program Files\ffmpeg\bin",
-                @"C:\Program Files (x86)\ffmpeg\bin",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")
-            });
+                candidateDirs.AddRange(new[]
+                {
+                    @"C:\ffmpeg\bin",
+                    @"C:\Program Files\ffmpeg\bin",
+                    @"C:\Program Files (x86)\ffmpeg\bin",
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links")
+                });
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                candidateDirs.AddRange(new[]
+                {
+                    "/usr/local/bin",
+                    "/usr/bin",
+                    "/snap/bin"
+                });
+
+                var homeDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (string.IsNullOrWhiteSpace(homeDir))
+                {
+                    homeDir = Environment.GetEnvironmentVariable("HOME") ?? string.Empty;
+                }
+
+                if (!string.IsNullOrWhiteSpace(homeDir))
+                {
+                    candidateDirs.Add(Path.Combine(homeDir, ".local", "bin"));
+                }
+            }
         }
 
         foreach (var dir in candidateDirs)
@@ -135,13 +171,25 @@ public static class FFmpegToolLocator
             ? AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             : appDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
+        if (OperatingSystem.IsWindows())
+        {
+            return $"CutCraft could not find {missing}.\n\n" +
+                   "Without FFmpeg, video/audio/GIF export, proxy preview generation, and full media probing will not work.\n\n" +
+                   "How to get FFmpeg:\n" +
+                   "1. Re-download the official CutCraft release ZIP (it bundles ffmpeg.exe and ffprobe.exe next to CutCraft.exe), or\n" +
+                   "2. Install FFmpeg via winget in PowerShell or Command Prompt:\n" +
+                   "   winget install Gyan.FFmpeg\n" +
+                   "3. Or download a Windows build from https://www.gyan.dev/ffmpeg/builds/ or https://github.com/BtbN/FFmpeg-Builds/releases, " +
+                   $"extract ffmpeg.exe and ffprobe.exe into \"{targetDir}\" (or add them to your system PATH), and restart CutCraft.";
+        }
+
         return $"CutCraft could not find {missing}.\n\n" +
                "Without FFmpeg, video/audio/GIF export, proxy preview generation, and full media probing will not work.\n\n" +
                "How to get FFmpeg:\n" +
-               "1. Re-download the official CutCraft release ZIP (it bundles ffmpeg.exe and ffprobe.exe next to CutCraft.exe), or\n" +
-               "2. Install FFmpeg via winget in PowerShell or Command Prompt:\n" +
-               "   winget install Gyan.FFmpeg\n" +
-               "3. Or download a Windows build from https://www.gyan.dev/ffmpeg/builds/ or https://github.com/BtbN/FFmpeg-Builds/releases, " +
-               $"extract ffmpeg.exe and ffprobe.exe into \"{targetDir}\" (or add them to your system PATH), and restart CutCraft.";
+               "1. Install FFmpeg using your distribution's package manager:\n" +
+               "   Ubuntu/Debian: sudo apt install ffmpeg\n" +
+               "   Fedora: sudo dnf install ffmpeg\n" +
+               "   Arch: sudo pacman -S ffmpeg\n" +
+               $"2. Or place ffmpeg and ffprobe into \"{targetDir}\" (or add them to your PATH), and restart CutCraft.";
     }
 }
