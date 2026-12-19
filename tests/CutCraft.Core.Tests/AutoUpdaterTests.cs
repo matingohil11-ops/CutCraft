@@ -423,6 +423,10 @@ public class AutoUpdaterTests
     [Fact]
     public void BuildUpdaterScript_WhenCopyFails_ShowsErrorNeverUpdateCompleteAndRestoresBackup()
     {
+        // Windows-only: exercises updater.bat via cmd.exe and CutCraft.exe fixtures.
+        if (!OperatingSystem.IsWindows())
+            return;
+
         var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_fail_{Guid.NewGuid():N}");
         var appDir = Path.Combine(root, "app");
         var subDir = Path.Combine(appDir, "sub");
@@ -480,6 +484,10 @@ public class AutoUpdaterTests
     [Fact]
     public void BuildUpdaterScript_WhenUpdateSucceeds_AppliesNewFilesAndKeepsBackup()
     {
+        // Windows-only: exercises updater.bat via cmd.exe and CutCraft.exe fixtures.
+        if (!OperatingSystem.IsWindows())
+            return;
+
         var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_ok_{Guid.NewGuid():N}");
         var appDir = Path.Combine(root, "app");
         var backupDir = Path.Combine(root, "backup");
@@ -518,6 +526,10 @@ public class AutoUpdaterTests
     [Fact]
     public void BuildUpdaterScript_WhenPackageMissing_ReportsErrorAndNeverUpdateComplete()
     {
+        // Windows-only: exercises updater.bat via cmd.exe.
+        if (!OperatingSystem.IsWindows())
+            return;
+
         var root = Path.Combine(Path.GetTempPath(), $"cutcraft_upd_missing_{Guid.NewGuid():N}");
         var appDir = Path.Combine(root, "app");
         var backupDir = Path.Combine(root, "backup");

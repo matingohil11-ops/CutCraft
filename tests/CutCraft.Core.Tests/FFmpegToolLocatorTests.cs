@@ -5,6 +5,9 @@ namespace CutCraft.Core.Tests;
 
 public class FFmpegToolLocatorTests
 {
+    private static readonly string FfmpegExeName = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+    private static readonly string FfprobeExeName = OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";
+
     [Fact]
     public void CheckAvailability_WhenBothToolsExistInBaseDir_ReturnsComplete()
     {
@@ -13,8 +16,8 @@ public class FFmpegToolLocatorTests
 
         try
         {
-            var ffmpeg = Path.Combine(tempDir, "ffmpeg.exe");
-            var ffprobe = Path.Combine(tempDir, "ffprobe.exe");
+            var ffmpeg = Path.Combine(tempDir, FfmpegExeName);
+            var ffprobe = Path.Combine(tempDir, FfprobeExeName);
             File.WriteAllText(ffmpeg, "stub");
             File.WriteAllText(ffprobe, "stub");
 
@@ -56,13 +59,23 @@ public class FFmpegToolLocatorTests
             Assert.False(status.HasFfmpeg);
             Assert.False(status.HasFfprobe);
             Assert.False(status.IsComplete);
-            Assert.Equal("ffmpeg.exe and ffprobe.exe", status.MissingToolsSummary);
+            var expectedSummary = $"{FfmpegExeName} and {FfprobeExeName}";
+            Assert.Equal(expectedSummary, status.MissingToolsSummary);
 
             var msg = FFmpegToolLocator.BuildMissingToolsMessage(status, tempDir);
-            Assert.Contains("ffmpeg.exe and ffprobe.exe", msg);
-            Assert.Contains("winget install Gyan.FFmpeg", msg);
-            Assert.Contains("https://www.gyan.dev/ffmpeg/builds/", msg);
-            Assert.Contains("https://github.com/BtbN/FFmpeg-Builds/releases", msg);
+            Assert.Contains(expectedSummary, msg);
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Contains("winget install Gyan.FFmpeg", msg);
+                Assert.Contains("https://www.gyan.dev/ffmpeg/builds/", msg);
+                Assert.Contains("https://github.com/BtbN/FFmpeg-Builds/releases", msg);
+            }
+            else
+            {
+                Assert.Contains("sudo apt install ffmpeg", msg);
+                Assert.DoesNotContain("winget", msg, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(".exe", msg, StringComparison.OrdinalIgnoreCase);
+            }
             Assert.Contains(tempDir, msg);
         }
         finally
@@ -80,7 +93,7 @@ public class FFmpegToolLocatorTests
 
         try
         {
-            var ffmpeg = Path.Combine(tempDir, "ffmpeg.exe");
+            var ffmpeg = Path.Combine(tempDir, FfmpegExeName);
             File.WriteAllText(ffmpeg, "stub");
 
             var status = FFmpegToolLocator.CheckAvailability(
@@ -92,10 +105,10 @@ public class FFmpegToolLocatorTests
             Assert.True(status.HasFfmpeg);
             Assert.False(status.HasFfprobe);
             Assert.False(status.IsComplete);
-            Assert.Equal("ffprobe.exe", status.MissingToolsSummary);
+            Assert.Equal(FfprobeExeName, status.MissingToolsSummary);
 
             var msg = FFmpegToolLocator.BuildMissingToolsMessage(status, tempDir);
-            Assert.Contains("ffprobe.exe", msg);
+            Assert.Contains(FfprobeExeName, msg);
             Assert.Contains("How to get FFmpeg", msg);
         }
         finally

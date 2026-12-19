@@ -205,7 +205,9 @@ public class V1110ReviewFixTests
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"cutcraft_cancel_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
-        var mockFfmpegExe = Path.Combine(AppContext.BaseDirectory, "CutCraft.Core.Tests.exe");
+        var mockFfmpegExe = Path.Combine(
+            AppContext.BaseDirectory,
+            OperatingSystem.IsWindows() ? "CutCraft.Core.Tests.exe" : "CutCraft.Core.Tests");
         var inputMedia = Path.Combine(tempDir, "__cutcraft_mock_ffmpeg__clip.mp4");
         var partialOutput = Path.Combine(tempDir, "partial_out.mp4");
 
@@ -355,7 +357,8 @@ public class V1110ReviewFixTests
             }
 
             int callerThreadId = Environment.CurrentManagedThreadId;
-            var analyzer = new FFprobeMediaAnalyzer(Path.Combine(Path.GetTempPath(), "nonexistent_ffprobe.exe"));
+            var nonexistentFfprobe = OperatingSystem.IsWindows() ? "nonexistent_ffprobe.exe" : "nonexistent_ffprobe";
+            var analyzer = new FFprobeMediaAnalyzer(Path.Combine(Path.GetTempPath(), nonexistentFfprobe));
 
             var asset = await Task.Run(() => analyzer.AnalyzeAssetAsync(tempWav));
             Assert.Equal(TimeSpan.FromSeconds(1), asset.Duration);
@@ -391,8 +394,9 @@ public class V1110ReviewFixTests
 
         try
         {
+            var nonexistentFfmpeg = OperatingSystem.IsWindows() ? "nonexistent_ffmpeg.exe" : "nonexistent_ffmpeg";
             var service = new FFmpegProxyMediaService(
-                ffmpegPath: Path.Combine(tempDir, "nonexistent_ffmpeg.exe"),
+                ffmpegPath: Path.Combine(tempDir, nonexistentFfmpeg),
                 proxyCacheDir: tempDir);
             var asset = new MediaAsset
             {
