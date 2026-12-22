@@ -1,9 +1,9 @@
 {
-  "version": "1.1.13",
-  "name": "CutCraft v1.1.13 (Background Music & Fades)",
-  "releaseDate": "2026-12-17T06:30:00Z",
-  "releaseNotes": "CutCraft v1.1.13:\n- Adds Project Background Music: import one audio file (MP3, WAV, or M4A) to play underneath the whole project, independent of individual clip audio\n- Adds dedicated Background Music volume slider and Master volume slider, plus quick mute/unmute controls\n- Adds Fade In and Fade Out envelope presets: Very Slow (6 seconds), Slow (3 seconds), Medium (1.5 seconds), and Fast (0.5 seconds)\n- Adds background music keyboard shortcuts: Ctrl+B (import background music), Ctrl+Shift+B (announce background music status), Alt+Shift+F (cycle fade in speed), Alt+Shift+G (cycle fade out speed), and Alt+Shift+M (mute or unmute background music)",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.13/CutCraft-v1.1.13-win-x64.zip",
+  "version": "1.1.14",
+  "name": "CutCraft v1.1.14 (Accessibility & Cross-Platform Prep)",
+  "releaseDate": "2026-12-22T14:18:00Z",
+  "releaseNotes": "CutCraft v1.1.14:\n- Accessibility improvements: adds names and help text for unnamed controls, unifies audio cues to a single tone (800 Hz, 50 ms), and speaks playhead position and timeline start/end boundaries during navigation\n- Cross-platform preparation (Linux port stage 1): targets net10.0 in CutCraft.Media and CutCraft.Core.Tests, replaces NAudio waveform generation and MediaFoundation fallback with ffmpeg, makes FFmpegToolLocator OS-aware, skips Windows-only updater tests on non-Windows, and adds an ubuntu-latest CI job for Core and Media",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.14/CutCraft-v1.1.14-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239796671,
   "sha256Checksum": "C4332E0AFC355CC8F2E805E8C4B9619FA0788CD266FF427D8F1764E22B6BF2B0"
