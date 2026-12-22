@@ -1387,6 +1387,7 @@ public partial class MainWindow : Window
             return IsFocusedElementMatching(originalSource, c =>
                 c is System.Windows.Controls.Primitives.RangeBase
                 or System.Windows.Controls.Primitives.ScrollBar
+                or GridSplitter
                 or TabItem)
                 || Keyboard.FocusedElement is ScrollViewer;
         }

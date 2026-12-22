@@ -26,7 +26,8 @@
         <ListBox x:Name="MissingFilesList" Grid.Row="2"
                  Background="#1E1E1E" Foreground="{StaticResource TextLight}"
                  BorderBrush="{StaticResource BorderDark}"
-                 AutomationProperties.Name="Missing media clips and file paths">
+                 AutomationProperties.Name="Missing media clips and file paths"
+                 AutomationProperties.HelpText="Use Up and Down Arrow keys to review missing media files.">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
                     <Setter Property="AutomationProperties.Name" Value="{Binding}" />

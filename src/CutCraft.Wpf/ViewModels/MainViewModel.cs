@@ -608,7 +608,20 @@ public partial class MainViewModel : ObservableObject
         set
         {
             if (Math.Abs(value - PlayheadPosition.TotalSeconds) < 0.001) return;
+            var before = PlayheadPosition;
             SeekTo(TimeSpan.FromSeconds(Math.Max(0, value)));
+            if (PlayheadPosition == TimeSpan.Zero && value <= 0)
+            {
+                Notifier.Announce($"Start of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
+            }
+            else if (CurrentProject.Duration > TimeSpan.Zero && PlayheadPosition >= CurrentProject.Duration && value >= CurrentProject.Duration.TotalSeconds)
+            {
+                Notifier.Announce($"End of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
+            }
+            else if (PlayheadPosition != before)
+            {
+                Notifier.AnnouncePlayheadMoved(PlayheadPosition, GetActiveClipAtPlayhead(), CurrentProject.FrameRate);
+            }
         }
     }
 
@@ -1359,12 +1372,14 @@ public partial class MainViewModel : ObservableObject
     public void JumpToStart()
     {
         SeekTo(TimeSpan.Zero, allowSnap: false);
+        Notifier.Announce($"Start of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
     }
 
     [RelayCommand]
     public void JumpToEnd()
     {
         SeekTo(CurrentProject.Duration, allowSnap: false);
+        Notifier.Announce($"End of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
     }
 
     private UpdateInfo? _pendingUpdate;
@@ -3114,21 +3129,53 @@ public partial class MainViewModel : ObservableObject
         NotifyBackgroundMusicPropertiesChanged();
     }
 
+    private Clip? GetActiveClipAtPlayhead()
+    {
+        var videoClip = CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Video && !t.IsMuted)
+            .SelectMany(t => t.Clips)
+            .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
+        if (videoClip != null) return videoClip;
+
+        return CurrentProject.Tracks
+            .Where(t => t.Type == TrackType.Audio && !t.IsMuted)
+            .SelectMany(t => t.Clips)
+            .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
+    }
+
     [RelayCommand]
     public void StepForward(int frameCount = 1)
     {
+        var before = PlayheadPosition;
         var fps = Math.Max(1.0, CurrentProject.FrameRate);
         var frameDelta = TimeSpan.FromSeconds(frameCount / fps);
         SeekTo(PlayheadPosition + frameDelta, allowSnap: false);
+        if (PlayheadPosition == before)
+        {
+            Notifier.Announce($"End of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
+        }
+        else
+        {
+            Notifier.AnnouncePlayheadMoved(PlayheadPosition, GetActiveClipAtPlayhead(), CurrentProject.FrameRate);
+        }
     }
 
     [RelayCommand]
     public void StepBackward(int frameCount = 1)
     {
+        var before = PlayheadPosition;
         var fps = Math.Max(1.0, CurrentProject.FrameRate);
         var frameDelta = TimeSpan.FromSeconds(frameCount / fps);
         var target = PlayheadPosition - frameDelta;
         SeekTo(target < TimeSpan.Zero ? TimeSpan.Zero : target, allowSnap: false);
+        if (PlayheadPosition == before && before == TimeSpan.Zero)
+        {
+            Notifier.Announce($"Start of timeline. Position {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}.");
+        }
+        else
+        {
+            Notifier.AnnouncePlayheadMoved(PlayheadPosition, GetActiveClipAtPlayhead(), CurrentProject.FrameRate);
+        }
     }
 
     [RelayCommand]

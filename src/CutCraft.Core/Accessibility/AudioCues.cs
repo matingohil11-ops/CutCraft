@@ -15,6 +15,9 @@ public interface IAudioCueService
 [SupportedOSPlatform("windows")]
 public class SystemAudioCueService : IAudioCueService, IDisposable
 {
+    private const int UniformCueFrequencyHz = 800;
+    private const int UniformCueDurationMs = 50;
+
     private readonly record struct CueRequest(int Freq1, int Dur1, int Freq2, int Dur2);
 
     private readonly Action<int, int> _beepPlayer;
@@ -48,31 +51,31 @@ public class SystemAudioCueService : IAudioCueService, IDisposable
     public void PlayCutCue()
     {
         if (!IsEnabled) return;
-        EnqueueCue(new CueRequest(1200, 40, 0, 0), isSeek: false);
+        EnqueueCue(new CueRequest(UniformCueFrequencyHz, UniformCueDurationMs, 0, 0), isSeek: false);
     }
 
     public void PlayBoundaryCue()
     {
         if (!IsEnabled) return;
-        EnqueueCue(new CueRequest(400, 80, 0, 0), isSeek: false);
+        EnqueueCue(new CueRequest(UniformCueFrequencyHz, UniformCueDurationMs, 0, 0), isSeek: false);
     }
 
     public void PlayUndoCue()
     {
         if (!IsEnabled) return;
-        EnqueueCue(new CueRequest(800, 40, 500, 40), isSeek: false);
+        EnqueueCue(new CueRequest(UniformCueFrequencyHz, UniformCueDurationMs, 0, 0), isSeek: false);
     }
 
     public void PlayRedoCue()
     {
         if (!IsEnabled) return;
-        EnqueueCue(new CueRequest(500, 40, 800, 40), isSeek: false);
+        EnqueueCue(new CueRequest(UniformCueFrequencyHz, UniformCueDurationMs, 0, 0), isSeek: false);
     }
 
     public void PlaySeekCue()
     {
         if (!IsEnabled) return;
-        EnqueueCue(new CueRequest(1800, 15, 0, 0), isSeek: true);
+        EnqueueCue(new CueRequest(UniformCueFrequencyHz, UniformCueDurationMs, 0, 0), isSeek: true);
     }
 
     private void EnqueueCue(CueRequest cue, bool isSeek)

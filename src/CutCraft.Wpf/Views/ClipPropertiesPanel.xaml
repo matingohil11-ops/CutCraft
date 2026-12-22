@@ -10,7 +10,8 @@
              Background="{StaticResource PanelBackground}"
              AutomationProperties.Name="Clip Properties and Effects Panel">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  AutomationProperties.Name="Clip properties scroll area">
         <StackPanel Margin="12">
             <!-- Header -->
             <TextBlock Text="Clip Properties" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextLight}" Margin="0,0,0,8" />
@@ -142,7 +143,8 @@
             <!-- Visual Filters Summary -->
             <TextBlock Text="Applied Effects" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,4,0,4" />
             <ListBox ItemsSource="{Binding Effects}" IsTextSearchEnabled="True" TextSearch.TextPath="Type" Background="#1E1E1E" Foreground="{StaticResource TextLight}" BorderBrush="{StaticResource BorderDark}" Height="90"
-                     AutomationProperties.Name="Applied clip effects list">
+                     AutomationProperties.Name="Applied clip effects list"
+                     AutomationProperties.HelpText="Use Up and Down Arrow keys to review effects applied to the selected clip.">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <TextBlock Text="{Binding Type, StringFormat='• {0}'}" FontSize="12" Margin="2" />
