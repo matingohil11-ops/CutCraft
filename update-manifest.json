@@ -1,8 +1,8 @@
 {
-  "version": "1.1.14",
-  "name": "CutCraft v1.1.14 (Accessibility & Cross-Platform Prep)",
-  "releaseDate": "2026-12-22T14:18:00Z",
-  "releaseNotes": "CutCraft v1.1.14:\n- Accessibility improvements: adds names and help text for unnamed controls, unifies audio cues to a single tone (800 Hz, 50 ms), and speaks playhead position and timeline start/end boundaries during navigation\n- Cross-platform preparation (Linux port stage 1): targets net10.0 in CutCraft.Media and CutCraft.Core.Tests, replaces NAudio waveform generation and MediaFoundation fallback with ffmpeg, makes FFmpegToolLocator OS-aware, skips Windows-only updater tests on non-Windows, and adds an ubuntu-latest CI job for Core and Media",
+  "version": "1.1.15",
+  "name": "CutCraft v1.1.15 (Export Quality)",
+  "releaseDate": "2026-12-24T08:36:00Z",
+  "releaseNotes": "CutCraft v1.1.15:\n- Match source resolution and frame rate: adds Match source as the default export preset and a Match source frame rate checkbox, initializes project canvas dimensions and frame rate from the first imported video clip, and keeps GIF exports on 720p\n- CRF encoding instead of fixed bitrate: replaces -b:v with -crf (default 18) with -maxrate (1.5x) and -bufsize (2x) caps while keeping -preset, -pix_fmt yuv420p, and the existing audio path\n- MP4 faststart: adds -movflags +faststart to MP4 exports only for faster streaming and playback startup\n- Quality selector: wires ExportQuality (Draft CRF 26, Standard CRF 20, High CRF 18) to a screen-reader-named quality control in the Export dialog\n- Aspect ratio mismatch handling: adds ExportFitMode (Pad or Crop) and announces when the first clip aspect ratio differs from the chosen preset by more than 1%, offering Fit (black bars, default) or Fill (crop)",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.14/CutCraft-v1.1.14-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239796671,
