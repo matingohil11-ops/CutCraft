@@ -75,6 +75,7 @@ public partial class MainWindow : Window
         {
             vm.Notifier.SpokenMessageGenerated -= OnAccessibilityMessageGenerated;
             vm.CommandManager.AccessibilityNotification -= OnAccessibilityMessageGenerated;
+            vm.ProjectOverviewStopped -= OnProjectOverviewStopped;
             if (vm.IsPlaying)
             {
                 vm.PausePlayback();
@@ -90,6 +91,7 @@ public partial class MainWindow : Window
     {
         Vm.Notifier.SpokenMessageGenerated += OnAccessibilityMessageGenerated;
         Vm.CommandManager.AccessibilityNotification += OnAccessibilityMessageGenerated;
+        Vm.ProjectOverviewStopped += OnProjectOverviewStopped;
         Vm.ConfirmSaveChangesCallback = PromptSaveChanges;
         Vm.RequestSaveFilePathCallback = PromptSaveFilePath;
         Vm.PreviewStateChanged += OnPreviewStateChanged;
@@ -760,6 +762,15 @@ public partial class MainWindow : Window
             ref _lastBackgroundMusicPlayDiagLogUtc);
     }
 
+    private void OnProjectOverviewStopped(object? sender, EventArgs e)
+    {
+        Interlocked.Increment(ref _announcementSequence);
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Send, () =>
+        {
+            RaiseWindowNotification("Overview stopped.");
+        });
+    }
+
     private async void OnAccessibilityMessageGenerated(object? sender, string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -1222,6 +1233,14 @@ public partial class MainWindow : Window
                     Vm.TogglePlayPause();
                     e.Handled = true;
                     return;
+                case Key.Left:
+                    _ = Vm.JumpToPreviousSpeechAsync();
+                    e.Handled = true;
+                    return;
+                case Key.Right:
+                    _ = Vm.JumpToNextSpeechAsync();
+                    e.Handled = true;
+                    return;
             }
         }
 
@@ -1239,11 +1258,32 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.O)
+        {
+            Vm.AnnounceProjectOverview();
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.T)
+        {
+            _ = Vm.TrimToSilenceAsync();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             if (IsFocusedElementMatching(e.OriginalSource, c => c is ComboBox cb && cb.IsDropDownOpen))
             {
                 base.OnPreviewKeyDown(e);
+                return;
+            }
+
+            if (Vm.IsProjectOverviewSpeaking)
+            {
+                Vm.StopProjectOverview();
+                e.Handled = true;
                 return;
             }
 

@@ -85,12 +85,22 @@
                             <MenuItem Header="_Add Marker at Playhead" InputGestureText="M" Command="{Binding AddMarkerAtPlayheadCommand}" />
                             <MenuItem Header="_Next Marker" InputGestureText="Alt+M" Command="{Binding JumpToNextMarkerCommand}" />
                             <MenuItem Header="_Previous Marker" Command="{Binding JumpToPreviousMarkerCommand}" />
+                            <Separator />
+                            <MenuItem Header="Jump to Next _Speech Segment" InputGestureText="Ctrl+Right" Command="{Binding JumpToNextSpeechCommand}"
+                                      AutomationProperties.Name="Jump to Next Speech Segment (Ctrl+Right)" />
+                            <MenuItem Header="Jump to Previous S_peech Segment" InputGestureText="Ctrl+Left" Command="{Binding JumpToPreviousSpeechCommand}"
+                                      AutomationProperties.Name="Jump to Previous Speech Segment (Ctrl+Left)" />
+                            <MenuItem Header="_Trim Clip to Silence" InputGestureText="Ctrl+Shift+T" Command="{Binding TrimToSilenceCommand}"
+                                      AutomationProperties.Name="Trim Selected Clip Head or Tail to Nearest Silence (Ctrl+Shift+T)" />
+                            <Separator />
                             <MenuItem Header="Toggle Magnetic _Snapping" InputGestureText="N" Command="{Binding ToggleSnappingCommand}" />
                             <MenuItem Header="_Rotate Selected Clip 90°" InputGestureText="Ctrl+R" Command="{Binding RotateSelectedClipCommand}" />
                         </MenuItem>
                         <MenuItem Header="_View" AutomationProperties.Name="View Menu">
                             <MenuItem Header="Toggle _Full Screen" InputGestureText="F11" Command="{Binding ToggleFullScreenCommand}"
                                       AutomationProperties.Name="Toggle Full Screen Mode (F11)" />
+                            <MenuItem Header="Speak Project _Overview" InputGestureText="Ctrl+Shift+O" Command="{Binding AnnounceProjectOverviewCommand}"
+                                      AutomationProperties.Name="Speak Project Overview (Ctrl+Shift+O)" />
                         </MenuItem>
                         <MenuItem Header="_Speed">
                             <MenuItem Header="0.25x Slow Motion" Command="{Binding ChangeSpeedCommand}" CommandParameter="{StaticResource SystemDouble025}" />

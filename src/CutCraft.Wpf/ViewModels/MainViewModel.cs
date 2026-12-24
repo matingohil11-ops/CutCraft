@@ -15,6 +15,7 @@ using CutCraft.Core.Timeline;
 using CutCraft.Core.Updates;
 using CutCraft.Media;
 using CutCraft.Media.Analysis;
+using CutCraft.Media.Audio;
 using CutCraft.Media.Export;
 using CutCraft.Media.Proxy;
 
@@ -27,10 +28,16 @@ public partial class MainViewModel : ObservableObject
     private readonly IMediaExporter _mediaExporter = new FFmpegProcessExporter();
     private readonly IAudioCueService _audioCues = new SystemAudioCueService();
     private readonly IProxyMediaService _proxyService = new FFmpegProxyMediaService();
+    private readonly ISpeechSegmentDetector _speechDetector = new SilenceDetector();
     private readonly UpdateManager _updateManager = new();
 
     public IProxyMediaService ProxyMediaService => _proxyService;
+    public ISpeechSegmentDetector SpeechDetector => _speechDetector;
     public AutosaveService AutosaveService { get; } = new();
+
+    private bool _announcingProjectOverview;
+    public bool IsProjectOverviewSpeaking { get; private set; }
+    public event EventHandler? ProjectOverviewStopped;
 
     public Func<string, CutCraft.Wpf.Views.SaveChangesDecision>? ConfirmSaveChangesCallback { get; set; }
     public Func<string?>? RequestSaveFilePathCallback { get; set; }
@@ -635,7 +642,14 @@ public partial class MainViewModel : ObservableObject
     public MainViewModel()
     {
         Notifier = new TimelineAccessibilityNotifier();
-        Notifier.SpokenMessageGenerated += (s, msg) => AccessibilityStatus = msg;
+        Notifier.SpokenMessageGenerated += (s, msg) =>
+        {
+            if (!_announcingProjectOverview)
+            {
+                IsProjectOverviewSpeaking = false;
+            }
+            AccessibilityStatus = msg;
+        };
         CommandManager.AccessibilityNotification += (s, msg) =>
         {
             if (!string.IsNullOrWhiteSpace(msg))
@@ -2417,6 +2431,30 @@ public partial class MainViewModel : ObservableObject
         Notifier.AnnounceBackgroundMusicStatus(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration);
     }
 
+    [RelayCommand]
+    public void AnnounceProjectOverview()
+    {
+        var overview = TimelineAccessibilityNotifier.FormatProjectOverview(CurrentProject, _timelineEngine);
+        _announcingProjectOverview = true;
+        IsProjectOverviewSpeaking = true;
+        try
+        {
+            Notifier.Announce(overview);
+        }
+        finally
+        {
+            _announcingProjectOverview = false;
+        }
+    }
+
+    public void StopProjectOverview()
+    {
+        if (!IsProjectOverviewSpeaking) return;
+        IsProjectOverviewSpeaking = false;
+        ProjectOverviewStopped?.Invoke(this, EventArgs.Empty);
+        AccessibilityStatus = "Overview stopped.";
+    }
+
     private void ExecuteBackgroundMusicCommand(ICommand command)
     {
         _suppressBackgroundMusicPropertyAnnouncement = true;
@@ -2476,11 +2514,13 @@ public partial class MainViewModel : ObservableObject
             SelectedClip = newClip;
 
             RefreshProjectTimelineState();
+            _audioCues.PlayAddCue();
             Notifier.Announce($"Added music '{asset.Name}' at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)} to {audioTrack.Name}");
         }
         catch (Exception ex)
         {
             CrashLogger.LogError($"Failed to add music '{filePath}'", ex);
+            _audioCues.PlayErrorCue();
             Notifier.Announce($"Failed to add music: {ex.Message}");
         }
     }
@@ -2527,6 +2567,7 @@ public partial class MainViewModel : ObservableObject
         SelectedClip = newClip;
 
         RefreshProjectTimelineState();
+        _audioCues.PlayAddCue();
         Notifier.AnnounceClipPlaced(SelectedAsset.Name, PlayheadPosition, targetTrack.Name, CurrentProject.FrameRate);
     }
 
@@ -2553,6 +2594,7 @@ public partial class MainViewModel : ObservableObject
         var targetTrack = ResolveOwningTrack(SelectedClip);
         if (targetTrack == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("No track selected to split.");
             return;
         }
@@ -2577,6 +2619,7 @@ public partial class MainViewModel : ObservableObject
 
         if (clipToSplit == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce(SelectedClip != null
                 ? "Playhead must be inside the clip to split it."
                 : "No clip at current playhead position to split.");
@@ -2585,6 +2628,7 @@ public partial class MainViewModel : ObservableObject
 
         if (PlayheadPosition <= clipToSplit.TimelineStart || PlayheadPosition >= clipToSplit.TimelineEnd)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("Playhead must be inside the clip to split it.");
             return;
         }
@@ -2603,12 +2647,14 @@ public partial class MainViewModel : ObservableObject
         var track = ResolveOwningTrack(SelectedClip);
         if (SelectedClip == null || track == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("No clip selected to trim.");
             return;
         }
 
         if (PlayheadPosition <= SelectedClip.TimelineStart || PlayheadPosition >= SelectedClip.TimelineEnd)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("Playhead must be inside the selected clip to set In-Point.");
             return;
         }
@@ -2631,12 +2677,14 @@ public partial class MainViewModel : ObservableObject
         var track = ResolveOwningTrack(SelectedClip);
         if (SelectedClip == null || track == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("No clip selected to trim.");
             return;
         }
 
         if (PlayheadPosition <= SelectedClip.TimelineStart || PlayheadPosition >= SelectedClip.TimelineEnd)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("Playhead must be inside the selected clip to set Out-Point.");
             return;
         }
@@ -2659,6 +2707,7 @@ public partial class MainViewModel : ObservableObject
         var track = ResolveOwningTrack(SelectedClip);
         if (SelectedClip == null || track == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("No clip selected to delete.");
             return;
         }
@@ -2669,7 +2718,7 @@ public partial class MainViewModel : ObservableObject
 
         CommandManager.Execute(cmd);
         SelectedClip = null;
-        _audioCues.PlayCutCue();
+        _audioCues.PlayDeleteCue();
         RefreshProjectTimelineState();
     }
 
@@ -2679,6 +2728,7 @@ public partial class MainViewModel : ObservableObject
         var track = ResolveOwningTrack(SelectedClip);
         if (SelectedClip == null || track == null)
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("No clip selected to ripple delete.");
             return;
         }
@@ -2686,7 +2736,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new RippleDeleteClipCommand(track, SelectedClip);
         CommandManager.Execute(cmd);
         SelectedClip = null;
-        _audioCues.PlayCutCue();
+        _audioCues.PlayDeleteCue();
         RefreshProjectTimelineState();
     }
 
@@ -2789,6 +2839,7 @@ public partial class MainViewModel : ObservableObject
         var cmd = new AddCaptionCommand(CurrentProject, caption);
         CommandManager.Execute(cmd);
         SelectedCaption = caption;
+        _audioCues.PlayAddCue();
         RefreshProjectTimelineState();
         Notifier.Announce($"Added caption #{index}: '{captionText}' at {start:mm\\:ss}");
     }
@@ -3095,6 +3146,7 @@ public partial class MainViewModel : ObservableObject
         }
         else
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("Nothing to undo.");
         }
     }
@@ -3111,6 +3163,7 @@ public partial class MainViewModel : ObservableObject
         }
         else
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce("Nothing to redo.");
         }
     }
@@ -3216,14 +3269,25 @@ public partial class MainViewModel : ObservableObject
 
     public void SeekTo(TimeSpan targetTime, bool allowSnap = true)
     {
-        var clamped = targetTime < TimeSpan.Zero ? TimeSpan.Zero : targetTime;
+        var previous = PlayheadPosition;
+        var hitBoundary = false;
+        var clamped = targetTime;
+
+        if (clamped < TimeSpan.Zero)
+        {
+            clamped = TimeSpan.Zero;
+            hitBoundary = true;
+        }
+
         if (CurrentProject.Duration <= TimeSpan.Zero)
         {
             clamped = TimeSpan.Zero;
+            hitBoundary = true;
         }
         else if (clamped > CurrentProject.Duration)
         {
             clamped = CurrentProject.Duration;
+            hitBoundary = true;
         }
 
         if (allowSnap && IsSnappingEnabled && !IsPlaying)
@@ -3242,7 +3306,19 @@ public partial class MainViewModel : ObservableObject
         }
 
         UpdatePlaybackState(IsPlaying);
-        _audioCues.PlaySeekCue();
+
+        if (hitBoundary || (clamped == previous && (clamped == TimeSpan.Zero || clamped == CurrentProject.Duration)))
+        {
+            _audioCues.PlayBoundaryCue();
+        }
+        else if (clamped < previous)
+        {
+            _audioCues.PlaySeekEarlierCue();
+        }
+        else if (clamped > previous)
+        {
+            _audioCues.PlaySeekLaterCue();
+        }
     }
 
     [RelayCommand]
@@ -3273,6 +3349,7 @@ public partial class MainViewModel : ObservableObject
         }
         else
         {
+            _audioCues.PlayErrorCue();
             Notifier.Announce($"Export failed: {result.ErrorMessage}");
         }
     }
@@ -3346,7 +3423,7 @@ public partial class MainViewModel : ObservableObject
         var newMarker = new TimelineMarker(PlayheadPosition, $"Marker {markerNumber}", "#FFCC00");
         var cmd = new AddMarkerCommand(CurrentProject, newMarker);
         CommandManager.Execute(cmd);
-        _audioCues.PlayCutCue();
+        _audioCues.PlayAddCue();
         Notifier.Announce($"Added marker at {TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate)}");
     }
 
@@ -3365,6 +3442,7 @@ public partial class MainViewModel : ObservableObject
         }
         else
         {
+            _audioCues.PlayBoundaryCue();
             Notifier.Announce("No more markers ahead.");
         }
     }
@@ -3384,7 +3462,169 @@ public partial class MainViewModel : ObservableObject
         }
         else
         {
+            _audioCues.PlayBoundaryCue();
             Notifier.Announce("No previous markers.");
+        }
+    }
+
+    // Speech & Silence Navigation (FFmpeg silencedetect, cached per clip source)
+    private Clip? ResolveSpeechTargetClip()
+    {
+        if (SelectedClip != null && !string.IsNullOrWhiteSpace(SelectedClip.AssetPath))
+            return SelectedClip;
+
+        var atPlayhead = GetActiveClipAtPlayhead();
+        if (atPlayhead != null && !string.IsNullOrWhiteSpace(atPlayhead.AssetPath))
+            return atPlayhead;
+
+        return SelectedTrack?.Clips.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.AssetPath))
+            ?? CurrentProject.Tracks.SelectMany(t => t.Clips).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.AssetPath));
+    }
+
+    private async Task<SilenceDetectionResult> DetectSpeechForClipAsync(Clip clip)
+    {
+        var sourceAsset = CurrentProject.MediaLibrary.FirstOrDefault(a =>
+            string.Equals(a.Id, clip.AssetId, StringComparison.Ordinal) ||
+            string.Equals(a.FilePath, clip.AssetPath, StringComparison.OrdinalIgnoreCase));
+
+        var knownDuration = sourceAsset?.Duration > TimeSpan.Zero
+            ? sourceAsset.Duration
+            : clip.OutPoint;
+
+        return await _speechDetector.DetectAsync(clip.AssetPath, knownDuration);
+    }
+
+    [RelayCommand]
+    public async Task JumpToNextSpeechAsync()
+    {
+        var clip = ResolveSpeechTargetClip();
+        if (clip == null)
+        {
+            _audioCues.PlayErrorCue();
+            Notifier.Announce("No clip with audio available for speech detection.");
+            return;
+        }
+
+        try
+        {
+            var detection = await DetectSpeechForClipAsync(clip);
+            var segments = SilenceDetector.MapToTimeline(clip, detection.SpeechSegments);
+            if (segments.Count == 0)
+            {
+                _audioCues.PlayBoundaryCue();
+                Notifier.Announce($"No spoken segments detected in '{clip.Name}'.");
+                return;
+            }
+
+            var nextStart = SilenceDetector.FindNextSpeechStart(PlayheadPosition, segments);
+            if (nextStart.HasValue)
+            {
+                SeekTo(nextStart.Value, allowSnap: false);
+                Notifier.Announce($"Next speech at {TimelineEngine.FormatTimecode(nextStart.Value, CurrentProject.FrameRate)} in '{clip.Name}'.");
+            }
+            else
+            {
+                _audioCues.PlayBoundaryCue();
+                Notifier.Announce($"No more spoken segments ahead in '{clip.Name}'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"[Speech] JumpToNextSpeech failed for '{clip.Name}': {ex.Message}");
+            _audioCues.PlayErrorCue();
+            Notifier.Announce($"Could not analyze speech in '{clip.Name}': {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task JumpToPreviousSpeechAsync()
+    {
+        var clip = ResolveSpeechTargetClip();
+        if (clip == null)
+        {
+            _audioCues.PlayErrorCue();
+            Notifier.Announce("No clip with audio available for speech detection.");
+            return;
+        }
+
+        try
+        {
+            var detection = await DetectSpeechForClipAsync(clip);
+            var segments = SilenceDetector.MapToTimeline(clip, detection.SpeechSegments);
+            if (segments.Count == 0)
+            {
+                _audioCues.PlayBoundaryCue();
+                Notifier.Announce($"No spoken segments detected in '{clip.Name}'.");
+                return;
+            }
+
+            var prevStart = SilenceDetector.FindPreviousSpeechStart(PlayheadPosition, segments);
+            if (prevStart.HasValue)
+            {
+                SeekTo(prevStart.Value, allowSnap: false);
+                Notifier.Announce($"Previous speech at {TimelineEngine.FormatTimecode(prevStart.Value, CurrentProject.FrameRate)} in '{clip.Name}'.");
+            }
+            else
+            {
+                _audioCues.PlayBoundaryCue();
+                Notifier.Announce($"No earlier spoken segments in '{clip.Name}'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"[Speech] JumpToPreviousSpeech failed for '{clip.Name}': {ex.Message}");
+            _audioCues.PlayErrorCue();
+            Notifier.Announce($"Could not analyze speech in '{clip.Name}': {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    public async Task TrimToSilenceAsync()
+    {
+        var clip = SelectedClip;
+        var track = ResolveOwningTrack(clip);
+        if (clip == null || track == null)
+        {
+            _audioCues.PlayErrorCue();
+            Notifier.Announce("Select a clip to trim to silence.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(clip.AssetPath))
+        {
+            _audioCues.PlayErrorCue();
+            Notifier.Announce($"Clip '{clip.Name}' has no source audio file to analyze.");
+            return;
+        }
+
+        try
+        {
+            var detection = await DetectSpeechForClipAsync(clip);
+            var proposal = SilenceDetector.ComputeTrimToSilence(clip, detection, PlayheadPosition);
+            if (proposal == null)
+            {
+                _audioCues.PlayBoundaryCue();
+                Notifier.Announce($"No silence found to trim on '{clip.Name}'.");
+                return;
+            }
+
+            ICommand cmd = IsRippleEditEnabled
+                ? new RippleTrimClipCommand(track, clip, proposal.Edge, proposal.NewSourcePoint)
+                : new TrimClipCommand(clip, proposal.Edge, proposal.NewSourcePoint);
+
+            CommandManager.Execute(cmd);
+            _audioCues.PlayCutCue();
+            RefreshProjectTimelineState();
+
+            var edgeLabel = proposal.Edge == TrimEdge.Start ? "head" : "tail";
+            Notifier.Announce(
+                $"Trimmed {edgeLabel} of '{clip.Name}' to silence, removed {TimelineAccessibilityNotifier.FormatAccessibleDuration(proposal.TrimmedAmount)}. New duration {TimelineAccessibilityNotifier.FormatAccessibleDuration(clip.TimelineDuration)}.");
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"[Speech] TrimToSilence failed for '{clip.Name}': {ex.Message}");
+            _audioCues.PlayErrorCue();
+            Notifier.Announce($"Could not trim '{clip.Name}' to silence: {ex.Message}");
         }
     }
 

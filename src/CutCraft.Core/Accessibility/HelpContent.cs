@@ -60,6 +60,12 @@ public static class HelpContent
             "6. Activate \"Browse\" to choose the output file.\n" +
             "7. Activate \"Start Export\" and wait for the progress bar to finish."),
         new HelpSection(
+            "Editing by Ear",
+            "1. Press Ctrl+Right or Ctrl+Left to jump to the start of the next or previous spoken segment in the active clip. CutCraft runs FFmpeg silencedetect once per clip and caches the results.\n" +
+            "2. Press Ctrl+Shift+T to trim the selected clip's head or tail to the nearest silence. Press Ctrl+Z to undo.\n" +
+            "3. Each edit action plays its own short, non-overlapping audio cue; directional cues pan left or right.\n" +
+            "4. Press Ctrl+Shift+O at any time to hear a spoken project overview (tracks, clips with durations, gaps, markers, captions, total length, and master volume). Press Escape to stop reading it."),
+        new HelpSection(
             "Accessibility",
             "CutCraft is designed for screen readers such as NVDA and JAWS and for keyboard-only use. " +
             "Every action announces what happened, and the status bar at the bottom of the window " +
@@ -94,6 +100,10 @@ public static class HelpContent
         new HelpShortcut("Alt+Up", "Increase selected audio track level (+10%)"),
         new HelpShortcut("Alt+Down", "Decrease selected audio track level (-10%)"),
         new HelpShortcut("Ctrl+Shift+M", "Mute or unmute selected audio track"),
+        new HelpShortcut("Ctrl+Shift+O", "Read a spoken overview of the project (Escape stops it)"),
+        new HelpShortcut("Ctrl+Left", "Jump to the start of the previous spoken segment"),
+        new HelpShortcut("Ctrl+Right", "Jump to the start of the next spoken segment"),
+        new HelpShortcut("Ctrl+Shift+T", "Trim selected clip's head or tail to the nearest silence"),
         new HelpShortcut("Ctrl+R", "Rotate the selected clip 90 degrees"),
         new HelpShortcut("Ctrl+Z", "Undo"),
         new HelpShortcut("Ctrl+Y", "Redo"),
