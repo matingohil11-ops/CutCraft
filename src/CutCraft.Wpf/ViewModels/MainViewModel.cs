@@ -683,7 +683,7 @@ public partial class MainViewModel : ObservableObject
         UpdatePlaybackState(false);
     }
 
-    private void PlaybackTimer_Tick(object? sender, EventArgs e)
+    internal void PlaybackTimer_Tick(object? sender, EventArgs e)
     {
         if (!IsPlaying) return;
 
@@ -2429,6 +2429,12 @@ public partial class MainViewModel : ObservableObject
         }
 
         Notifier.AnnounceBackgroundMusicStatus(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration);
+    }
+
+    [RelayCommand]
+    public void AnnounceCurrentPosition()
+    {
+        Notifier.AnnounceCurrentPosition(PlayheadPosition, CurrentProject.FrameRate);
     }
 
     [RelayCommand]

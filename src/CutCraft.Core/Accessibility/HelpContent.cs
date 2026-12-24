@@ -64,7 +64,8 @@ public static class HelpContent
             "1. Press Ctrl+Right or Ctrl+Left to jump to the start of the next or previous spoken segment in the active clip. CutCraft runs FFmpeg silencedetect once per clip and caches the results.\n" +
             "2. Press Ctrl+Shift+T to trim the selected clip's head or tail to the nearest silence. Press Ctrl+Z to undo.\n" +
             "3. Each edit action plays its own short, non-overlapping audio cue; directional cues pan left or right.\n" +
-            "4. Press Ctrl+Shift+O at any time to hear a spoken project overview (tracks, clips with durations, gaps, markers, captions, total length, and master volume). Press Escape to stop reading it."),
+            "4. Press Ctrl+Shift+O at any time to hear a spoken project overview (tracks, clips with durations, gaps, markers, captions, total length, and master volume). Press Escape to stop reading it.\n" +
+            "5. Press Ctrl+Shift+P at any time (including during playback) to hear the current playhead timecode."),
         new HelpSection(
             "Accessibility",
             "CutCraft is designed for screen readers such as NVDA and JAWS and for keyboard-only use. " +
@@ -101,6 +102,7 @@ public static class HelpContent
         new HelpShortcut("Alt+Down", "Decrease selected audio track level (-10%)"),
         new HelpShortcut("Ctrl+Shift+M", "Mute or unmute selected audio track"),
         new HelpShortcut("Ctrl+Shift+O", "Read a spoken overview of the project (Escape stops it)"),
+        new HelpShortcut("Ctrl+Shift+P", "Speak the current playhead position (timecode)"),
         new HelpShortcut("Ctrl+Left", "Jump to the start of the previous spoken segment"),
         new HelpShortcut("Ctrl+Right", "Jump to the start of the next spoken segment"),
         new HelpShortcut("Ctrl+Shift+T", "Trim selected clip's head or tail to the nearest silence"),

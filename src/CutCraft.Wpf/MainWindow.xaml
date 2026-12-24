@@ -101,6 +101,8 @@
                                       AutomationProperties.Name="Toggle Full Screen Mode (F11)" />
                             <MenuItem Header="Speak Project _Overview" InputGestureText="Ctrl+Shift+O" Command="{Binding AnnounceProjectOverviewCommand}"
                                       AutomationProperties.Name="Speak Project Overview (Ctrl+Shift+O)" />
+                            <MenuItem Header="Speak Current _Position" InputGestureText="Ctrl+Shift+P" Command="{Binding AnnounceCurrentPositionCommand}"
+                                      AutomationProperties.Name="Speak Current Position (Ctrl+Shift+P)" />
                         </MenuItem>
                         <MenuItem Header="_Speed">
                             <MenuItem Header="0.25x Slow Motion" Command="{Binding ChangeSpeedCommand}" CommandParameter="{StaticResource SystemDouble025}" />
@@ -788,9 +790,10 @@
                                            FontFamily="Consolas" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="4,0,4,0" />
                             </StackPanel>
 
-                            <Slider VerticalAlignment="Center" Margin="12,0" Minimum="0"
+                            <controls:TimelineScrubberSlider VerticalAlignment="Center" Margin="12,0" Minimum="0"
                                     Maximum="{Binding CurrentProject.Duration.TotalSeconds}"
                                     Value="{Binding PlayheadSeconds}"
+                                    SuppressValueAccessibilityEvents="{Binding IsPlaying}"
                                     AutomationProperties.Name="Timeline Playhead Scrubber"
                                     AutomationProperties.HelpText="Use Left and Right Arrow keys to move the playhead position along the timeline">
                                 <Slider.Resources>
@@ -799,7 +802,7 @@
                                         <Setter Property="AutomationProperties.HelpText" Value="Use Left and Right Arrow keys to move the playhead position along the timeline" />
                                     </Style>
                                 </Slider.Resources>
-                            </Slider>
+                            </controls:TimelineScrubberSlider>
                         </DockPanel>
                     </Border>
                 </Grid>

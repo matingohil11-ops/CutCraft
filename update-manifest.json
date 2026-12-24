@@ -1,8 +1,8 @@
 {
-  "version": "1.1.16",
-  "name": "CutCraft v1.1.16 (Editing by Ear)",
-  "releaseDate": "2026-12-24T16:57:00Z",
-  "releaseNotes": "CutCraft v1.1.16:\n- Speech and silence detection: runs FFmpeg silencedetect on clip audio, caches spoken segments per clip, adds Ctrl+Right / Ctrl+Left to jump to the next or previous spoken segment, and adds Ctrl+Shift+T to trim the selected clip's head or tail to the nearest silence (undoable)\n- Distinct stereo audio cues: replaces the single 800 Hz tone with 9 distinct earcons (cut, boundary, undo, redo, seek earlier, seek later, add, delete, error), each with a unique frequency and duration strictly under 80 ms, directional left/right panning, and guaranteed non-overlapping playback\n- Spoken project overview: press Ctrl+Shift+O for one concise spoken summary of tracks, clips with durations, gaps, markers, caption count, total length, and master volume; press Escape to stop it",
+  "version": "1.1.17",
+  "name": "CutCraft v1.1.17 (Playback Screen Reader Fix)",
+  "releaseDate": "2026-12-24T18:35:00Z",
+  "releaseNotes": "CutCraft v1.1.17:\n- Stop screen reader chatter during video playback: replaced the timeline scrubber with TimelineScrubberSlider and a custom TimelineScrubberAutomationPeer that suppresses UI Automation RangeValue.Value property-changed events while playing while keeping visual playhead and timecode updates smooth at 50 Hz\n- Accurate final position on pause/stop/end: when playback pauses, stops, or reaches the end of the timeline, the scrubber raises a single value-changed event with the final position and reports its accurate value again\n- Position readout on demand: press Ctrl+Shift+P (or View -> Speak Current Position) at any time, including during playback, to hear the formatted timecode through TimelineAccessibilityNotifier and the status bar",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.14/CutCraft-v1.1.14-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239796671,

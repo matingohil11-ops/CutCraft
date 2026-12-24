@@ -56,6 +56,17 @@ public class TimelineAccessibilityNotifier
         }
     }
 
+    public static string FormatCurrentPosition(TimeSpan position, double fps = 30.0)
+    {
+        var timecode = Timeline.TimelineEngine.FormatTimecode(position, fps);
+        return $"Position {timecode}.";
+    }
+
+    public void AnnounceCurrentPosition(TimeSpan position, double fps = 30.0)
+    {
+        Announce(FormatCurrentPosition(position, fps));
+    }
+
     public void AnnounceClipSelected(Clip clip, int clipIndex, int totalClips)
     {
         Announce($"Selected clip {clipIndex + 1} of {totalClips}: '{clip.Name}', duration {clip.TimelineDuration.TotalSeconds:F1} seconds, starts at {clip.TimelineStart:mm\\:ss}");

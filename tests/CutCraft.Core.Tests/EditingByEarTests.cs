@@ -449,12 +449,32 @@ public class EditingByEarTests
 
     [Theory]
     [InlineData("Ctrl+Shift+O")]
+    [InlineData("Ctrl+Shift+P")]
     [InlineData("Ctrl+Left")]
     [InlineData("Ctrl+Right")]
     [InlineData("Ctrl+Shift+T")]
     public void HelpContent_IncludesEditingByEarShortcuts(string keys)
     {
         Assert.Contains(HelpContent.Shortcuts, s => s.Keys == keys);
+    }
+
+    [Fact]
+    public void HelpContent_EditingByEarSection_IncludesPositionReadoutShortcut()
+    {
+        var section = Assert.Single(HelpContent.Sections, s => s.Heading == "Editing by Ear");
+        Assert.Contains("Ctrl+Shift+P", section.Body);
+    }
+
+    [Fact]
+    public void TimelineAccessibilityNotifier_AnnounceCurrentPosition_SpeaksFormattedTimecode()
+    {
+        string? spoken = null;
+        var notifier = new TimelineAccessibilityNotifier();
+        notifier.SpokenMessageGenerated += (_, msg) => spoken = msg;
+
+        notifier.AnnounceCurrentPosition(TimeSpan.FromSeconds(12.5), fps: 30.0);
+
+        Assert.Equal("Position 00:00:12;15.", spoken);
     }
 
     [Fact]
@@ -468,13 +488,29 @@ public class EditingByEarTests
         Assert.Contains("AutomationProperties.Name=\"Jump to Previous Speech Segment (Ctrl+Left)\"", xaml);
         Assert.Contains("AutomationProperties.Name=\"Trim Selected Clip Head or Tail to Nearest Silence (Ctrl+Shift+T)\"", xaml);
         Assert.Contains("AutomationProperties.Name=\"Speak Project Overview (Ctrl+Shift+O)\"", xaml);
+        Assert.Contains("AutomationProperties.Name=\"Speak Current Position (Ctrl+Shift+P)\"", xaml);
+
+        Assert.Contains("<controls:TimelineScrubberSlider", xaml);
+        Assert.Contains("SuppressValueAccessibilityEvents=\"{Binding IsPlaying}\"", xaml);
+        Assert.DoesNotContain("AutomationProperties.LiveSetting", ExtractScrubberElement(xaml));
 
         Assert.Contains("Vm.JumpToNextSpeechAsync()", cs);
         Assert.Contains("Vm.JumpToPreviousSpeechAsync()", cs);
         Assert.Contains("Vm.TrimToSilenceAsync()", cs);
         Assert.Contains("Vm.AnnounceProjectOverview()", cs);
+        Assert.Contains("Vm.AnnounceCurrentPosition()", cs);
         Assert.Contains("Vm.StopProjectOverview()", cs);
         Assert.Contains("Overview stopped.", cs);
+    }
+
+    private static string ExtractScrubberElement(string xaml)
+    {
+        const string startMarker = "<controls:TimelineScrubberSlider";
+        const string endMarker = "</controls:TimelineScrubberSlider>";
+        int start = xaml.IndexOf(startMarker, StringComparison.Ordinal);
+        int end = xaml.IndexOf(endMarker, StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "Could not locate TimelineScrubberSlider element in MainWindow.xaml");
+        return xaml.Substring(start, end - start + endMarker.Length);
     }
 
     private static string FindRepoRoot()
