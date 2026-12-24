@@ -1,8 +1,8 @@
 {
-  "version": "1.1.15",
-  "name": "CutCraft v1.1.15 (Export Quality)",
-  "releaseDate": "2026-12-24T08:36:00Z",
-  "releaseNotes": "CutCraft v1.1.15:\n- Match source resolution and frame rate: adds Match source as the default export preset and a Match source frame rate checkbox, initializes project canvas dimensions and frame rate from the first imported video clip, and keeps GIF exports on 720p\n- CRF encoding instead of fixed bitrate: replaces -b:v with -crf (default 18) with -maxrate (1.5x) and -bufsize (2x) caps while keeping -preset, -pix_fmt yuv420p, and the existing audio path\n- MP4 faststart: adds -movflags +faststart to MP4 exports only for faster streaming and playback startup\n- Quality selector: wires ExportQuality (Draft CRF 26, Standard CRF 20, High CRF 18) to a screen-reader-named quality control in the Export dialog\n- Aspect ratio mismatch handling: adds ExportFitMode (Pad or Crop) and announces when the first clip aspect ratio differs from the chosen preset by more than 1%, offering Fit (black bars, default) or Fill (crop)",
+  "version": "1.1.16",
+  "name": "CutCraft v1.1.16 (Editing by Ear)",
+  "releaseDate": "2026-12-24T16:57:00Z",
+  "releaseNotes": "CutCraft v1.1.16:\n- Speech and silence detection: runs FFmpeg silencedetect on clip audio, caches spoken segments per clip, adds Ctrl+Right / Ctrl+Left to jump to the next or previous spoken segment, and adds Ctrl+Shift+T to trim the selected clip's head or tail to the nearest silence (undoable)\n- Distinct stereo audio cues: replaces the single 800 Hz tone with 9 distinct earcons (cut, boundary, undo, redo, seek earlier, seek later, add, delete, error), each with a unique frequency and duration strictly under 80 ms, directional left/right panning, and guaranteed non-overlapping playback\n- Spoken project overview: press Ctrl+Shift+O for one concise spoken summary of tracks, clips with durations, gaps, markers, caption count, total length, and master volume; press Escape to stop it",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.14/CutCraft-v1.1.14-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 239796671,
