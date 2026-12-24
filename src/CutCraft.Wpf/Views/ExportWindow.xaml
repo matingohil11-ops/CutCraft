@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="Export Video - CutCraft" Height="420" Width="550"
+        Title="Export Video - CutCraft" Width="580" SizeToContent="Height" MinHeight="430"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
         Background="{StaticResource BackgroundDark}"
         AutomationProperties.Name="Export Video Dialog Window">
@@ -22,16 +22,48 @@
         <!-- Form Fields -->
         <StackPanel Grid.Row="1">
             <TextBlock Text="Resolution &amp; Format Preset" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,0,0,4" />
-            <ComboBox x:Name="PresetComboBox" SelectedIndex="0" Background="#2D2D30" Foreground="{StaticResource TextLight}" Margin="0,0,0,12"
-                      AutomationProperties.Name="Export quality preset selector" SelectionChanged="PresetComboBox_SelectionChanged">
+            <ComboBox x:Name="PresetComboBox" SelectedIndex="0" Background="#2D2D30" Foreground="{StaticResource TextLight}" Margin="0,0,0,10"
+                      AutomationProperties.Name="Export resolution and format preset selector" SelectionChanged="PresetComboBox_SelectionChanged">
+                <ComboBoxItem Content="Match source (keep original resolution)" Tag="match" />
                 <ComboBoxItem Content="1080p Full HD (1920x1080) - Recommended for YouTube &amp; Desktop" Tag="1080p" />
                 <ComboBoxItem Content="4K Ultra HD (3840x2160) - Highest Quality" Tag="4k" />
                 <ComboBoxItem Content="720p HD (1280x720) - Fast Export &amp; Web Sharing" Tag="720p" />
                 <ComboBoxItem Content="1080x1920 (9:16 Vertical) - YouTube Shorts &amp; Reels" Tag="vertical" />
                 <ComboBoxItem Content="1080x1080 (1:1 Square) - Instagram Feed" Tag="square" />
-                <ComboBoxItem Content="Animated GIF (Looping Animated GIF)" Tag="gif" />
+                <ComboBoxItem Content="Animated GIF (720p Looping Animated GIF)" Tag="gif" />
                 <ComboBoxItem Content="MP3 Audio Only (Podcasts / Voice Extraction)" Tag="mp3" />
             </ComboBox>
+
+            <CheckBox x:Name="MatchSourceFrameRateCheckBox" Content="Match source frame rate" IsChecked="True"
+                      Foreground="{StaticResource TextLight}" Margin="0,0,0,10"
+                      Checked="MatchSourceFrameRateCheckBox_Changed" Unchecked="MatchSourceFrameRateCheckBox_Changed"
+                      AutomationProperties.Name="Match source frame rate" />
+
+            <TextBlock Text="Video Quality (CRF)" FontWeight="SemiBold" Foreground="{StaticResource TextLight}" Margin="0,0,0,4" />
+            <ComboBox x:Name="QualityComboBox" SelectedIndex="2" Background="#2D2D30" Foreground="{StaticResource TextLight}" Margin="0,0,0,12"
+                      AutomationProperties.Name="Export video quality selector">
+                <ComboBoxItem Content="Draft (CRF 26 - Smaller file, faster)" Tag="draft" />
+                <ComboBoxItem Content="Standard (CRF 20 - Balanced quality and size)" Tag="standard" />
+                <ComboBoxItem Content="High (CRF 18 - Best quality)" Tag="high" />
+            </ComboBox>
+
+            <!-- Aspect Ratio Mismatch Warning -->
+            <Border x:Name="AspectMismatchPanel" Visibility="Collapsed" Background="#3A2D18" BorderBrush="#D99B26" BorderThickness="1"
+                    Padding="10" Margin="0,0,0,12" CornerRadius="3">
+                <StackPanel>
+                    <TextBlock x:Name="AspectMismatchTextBlock" TextWrapping="Wrap" Foreground="#FFD580" FontSize="12" Margin="0,0,0,8"
+                               AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.Name="Aspect ratio mismatch warning" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="FitPadRadioButton" GroupName="FitModeGroup" Content="Fit (black bars)" IsChecked="True"
+                                     Foreground="{StaticResource TextLight}" Margin="0,0,16,0"
+                                     AutomationProperties.Name="Fit video inside frame with black bars" />
+                        <RadioButton x:Name="FitCropRadioButton" GroupName="FitModeGroup" Content="Fill (crop)"
+                                     Foreground="{StaticResource TextLight}"
+                                     AutomationProperties.Name="Fill frame by cropping video edges" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
             <!-- Audio Enhancement Options (Phase 8) -->
             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">

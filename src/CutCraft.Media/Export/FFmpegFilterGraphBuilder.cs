@@ -47,8 +47,17 @@ public class FFmpegFilterGraphBuilder
             throw new MissingMediaException(missingMedia);
         }
 
-        var (width, height) = settings.GetDimensions();
-        var fps = settings.FrameRate > 0 ? settings.FrameRate : project.FrameRate;
+        var (width, height) = settings.GetDimensions(project);
+        double fps = settings.FrameRate;
+        if (settings.MatchSourceFrameRate)
+        {
+            var firstVideoAsset = ExportSettings.FindFirstVideoAsset(project);
+            if (firstVideoAsset != null && firstVideoAsset.FrameRate > 0)
+            {
+                fps = firstVideoAsset.FrameRate;
+            }
+        }
+        if (fps <= 0) fps = project.FrameRate;
         if (fps <= 0) fps = 30.0;
         bool includeVideo = settings.Format != ExportFormat.AudioOnlyMp3;
         bool includeAudio = settings.Format != ExportFormat.Gif;
@@ -117,7 +126,14 @@ public class FFmpegFilterGraphBuilder
                     }
                     vFilters.Add($"trim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
                     vFilters.Add($"setpts={((1.0 / speed)).ToString("F4", CultureInfo.InvariantCulture)}*(PTS-STARTPTS)");
-                    vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+                    if (settings.FitMode == ExportFitMode.Crop)
+                    {
+                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}");
+                    }
+                    else
+                    {
+                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+                    }
                     vFilters.Add($"fps={fps.ToString("F2", CultureInfo.InvariantCulture)}");
 
                     // Phase 9: Apply clip transformations (Orientation, Flip, Pan & Zoom)
@@ -671,10 +687,16 @@ public class FFmpegFilterGraphBuilder
         }
         else
         {
-            // Standard Video + Audio MP4
+            // Standard Video + Audio MP4 (CRF encoding with maxrate/bufsize caps and faststart)
+            int baseBitrateKbps = settings.Resolution == ExportResolution.MatchSource
+                ? ExportSettings.GetSuggestedBitrateKbps(width, height)
+                : (settings.VideoBitrateKbps > 0 ? settings.VideoBitrateKbps : ExportSettings.GetSuggestedBitrateKbps(width, height));
+            int maxRateKbps = (int)Math.Round(baseBitrateKbps * 1.5);
+            int bufSizeKbps = baseBitrateKbps * 2;
             sb.Append($"-map \"[{finalVideoOut}]\" -map \"[{finalAudioOut}]\" ");
-            sb.Append($"-c:v {settings.VideoCodec} -preset {settings.Preset} -pix_fmt yuv420p -b:v {settings.VideoBitrateKbps}k ");
+            sb.Append($"-c:v {settings.VideoCodec} -preset {settings.Preset} -pix_fmt yuv420p -crf {settings.Crf} -maxrate {maxRateKbps}k -bufsize {bufSizeKbps}k ");
             sb.Append($"-c:a {settings.AudioCodec} -b:a {settings.AudioBitrateKbps}k ");
+            sb.Append("-movflags +faststart ");
             sb.Append($"\"{settings.OutputPath}\"");
         }
 

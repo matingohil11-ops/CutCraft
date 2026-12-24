@@ -53,9 +53,12 @@ public static class HelpContent
         new HelpSection(
             "Export Your Video",
             "1. Press Ctrl+E, or open the File menu and choose \"Export MP4\".\n" +
-            "2. Pick a resolution and format preset.\n" +
-            "3. Activate \"Browse\" to choose the output file.\n" +
-            "4. Activate \"Start Export\" and wait for the progress bar to finish."),
+            "2. Pick a resolution and format preset. \"Match source\" is selected by default so 4K and vertical videos keep their original dimensions. Animated GIF exports remain at 720p.\n" +
+            "3. Leave \"Match source frame rate\" checked to keep the original frame rate (for example 60 fps), or uncheck it to export at 30 fps.\n" +
+            "4. Choose a Video Quality (CRF) option: Draft (CRF 26, smaller file), Standard (CRF 20, balanced), or High (CRF 18, best quality). MP4 exports use faststart so videos begin playing quickly when streamed or shared.\n" +
+            "5. If the preset aspect ratio differs from your first video clip by more than 1 percent, CutCraft announces the mismatch and lets you choose Fit (black bars, default) or Fill (crop edges).\n" +
+            "6. Activate \"Browse\" to choose the output file.\n" +
+            "7. Activate \"Start Export\" and wait for the progress bar to finish."),
         new HelpSection(
             "Accessibility",
             "CutCraft is designed for screen readers such as NVDA and JAWS and for keyboard-only use. " +

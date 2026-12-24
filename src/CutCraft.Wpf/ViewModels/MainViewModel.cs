@@ -1991,6 +1991,18 @@ public partial class MainViewModel : ObservableObject
             CurrentProject.IsDirty = true;
             SelectedAsset = asset;
 
+            bool hasVideoClips = CurrentProject.Tracks
+                .Where(t => t.Type == TrackType.Video)
+                .SelectMany(t => t.Clips)
+                .Any(c => c.Type == AssetType.Video);
+
+            if (!hasVideoClips && asset.Type == AssetType.Video)
+            {
+                if (asset.Width > 0) CurrentProject.CanvasWidth = asset.Width;
+                if (asset.Height > 0) CurrentProject.CanvasHeight = asset.Height;
+                if (asset.FrameRate > 0) CurrentProject.FrameRate = asset.FrameRate;
+            }
+
             var targetTrack = asset.Type == AssetType.Audio
                 ? CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Audio)
                 : CurrentProject.Tracks.FirstOrDefault(t => t.Type == TrackType.Video);

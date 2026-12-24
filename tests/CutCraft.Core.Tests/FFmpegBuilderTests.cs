@@ -244,4 +244,260 @@ public class FFmpegBuilderTests
             try { File.Delete(tempAudio); } catch { }
         }
     }
+
+    [Fact]
+    public void BuildExportCommand_Mp4UsesCrfAndFaststart_NoFixedBitrate()
+    {
+        var project = Project.CreateDefault("CRF Faststart Test");
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"crf_vid_{Guid.NewGuid():N}.mp4");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            project.Tracks[0].Clips.Add(new Clip
+            {
+                Name = "Clip 1",
+                AssetPath = tempVideo,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(5),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            var builder = new FFmpegFilterGraphBuilder();
+
+            var mp4Cmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "crf_out.mp4"),
+                Format = ExportFormat.Mp4,
+                Resolution = ExportResolution.Fhd1080p,
+                VideoBitrateKbps = 9000
+            });
+
+            Assert.Contains("-crf 18", mp4Cmd.FullCommandLine);
+            Assert.Contains("-maxrate 13500k", mp4Cmd.FullCommandLine);
+            Assert.Contains("-bufsize 18000k", mp4Cmd.FullCommandLine);
+            Assert.Contains("-preset medium", mp4Cmd.FullCommandLine);
+            Assert.Contains("-pix_fmt yuv420p", mp4Cmd.FullCommandLine);
+            Assert.Contains("-movflags +faststart", mp4Cmd.FullCommandLine);
+            Assert.DoesNotContain("-b:v", mp4Cmd.FullCommandLine);
+            Assert.Contains("-c:a aac -b:a 192k", mp4Cmd.FullCommandLine);
+
+            var gifCmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "crf_out.gif"),
+                Format = ExportFormat.Gif,
+                Resolution = ExportResolution.Hd720p
+            });
+
+            Assert.DoesNotContain("+faststart", gifCmd.FullCommandLine);
+            Assert.DoesNotContain("-crf", gifCmd.FullCommandLine);
+
+            var mp3Cmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "crf_out.mp3"),
+                Format = ExportFormat.AudioOnlyMp3
+            });
+
+            Assert.DoesNotContain("+faststart", mp3Cmd.FullCommandLine);
+            Assert.DoesNotContain("-crf", mp3Cmd.FullCommandLine);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
+
+    [Theory]
+    [InlineData(ExportQuality.Draft, 26)]
+    [InlineData(ExportQuality.Standard, 20)]
+    [InlineData(ExportQuality.High, 18)]
+    public void BuildExportCommand_ExportQualityMapsToExpectedCrf(ExportQuality quality, int expectedCrf)
+    {
+        var project = Project.CreateDefault("Quality CRF Test");
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"qual_vid_{Guid.NewGuid():N}.mp4");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            project.Tracks[0].Clips.Add(new Clip
+            {
+                Name = "Clip 1",
+                AssetPath = tempVideo,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(5),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            var settings = new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "qual_out.mp4"),
+                Quality = quality
+            };
+
+            Assert.Equal(expectedCrf, settings.Crf);
+
+            var command = new FFmpegFilterGraphBuilder().BuildExportCommand(project, settings);
+            Assert.Contains($"-crf {expectedCrf}", command.FullCommandLine);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
+
+    [Fact]
+    public void BuildExportCommand_MatchSource_UsesFirstVideoAssetDimensionsAndFrameRate()
+    {
+        var project = Project.CreateDefault("Match Source Test");
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"match_vid_{Guid.NewGuid():N}.mp4");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            var asset = new MediaAsset
+            {
+                FilePath = tempVideo,
+                Name = "4K Clip",
+                Type = AssetType.Video,
+                Width = 3840,
+                Height = 2160,
+                FrameRate = 60.0
+            };
+            project.MediaLibrary.Add(asset);
+            project.Tracks[0].Clips.Add(new Clip
+            {
+                Name = "4K Clip",
+                AssetId = asset.Id,
+                AssetPath = tempVideo,
+                Type = AssetType.Video,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(5),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            var builder = new FFmpegFilterGraphBuilder();
+            var matchCmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "match_out.mp4"),
+                Resolution = ExportResolution.MatchSource,
+                MatchSourceFrameRate = true,
+                FrameRate = 30.0
+            });
+
+            Assert.Contains("scale=3840:2160", matchCmd.FilterComplex);
+            Assert.Contains("fps=60.00", matchCmd.FilterComplex);
+            Assert.Contains("-maxrate 36000k", matchCmd.FullCommandLine);
+            Assert.Contains("-bufsize 48000k", matchCmd.FullCommandLine);
+
+            var fixedFpsCmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "fixed_fps_out.mp4"),
+                Resolution = ExportResolution.MatchSource,
+                MatchSourceFrameRate = false,
+                FrameRate = 30.0
+            });
+
+            Assert.Contains("scale=3840:2160", fixedFpsCmd.FilterComplex);
+            Assert.Contains("fps=30.00", fixedFpsCmd.FilterComplex);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
+
+    [Fact]
+    public void BuildExportCommand_MatchSource_FallsBackToCanvasWhenNoVideoAsset()
+    {
+        var project = Project.CreateDefault("Canvas Fallback Test");
+        project.CanvasWidth = 1080;
+        project.CanvasHeight = 1920;
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"canvas_vid_{Guid.NewGuid():N}.mp4");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            project.Tracks[0].Clips.Add(new Clip
+            {
+                Name = "Unanalyzed Clip",
+                AssetPath = tempVideo,
+                Type = AssetType.Video,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(5),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            var settings = new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "canvas_out.mp4"),
+                Resolution = ExportResolution.MatchSource
+            };
+
+            Assert.Equal((1080, 1920), settings.GetDimensions(project));
+
+            var command = new FFmpegFilterGraphBuilder().BuildExportCommand(project, settings);
+            Assert.Contains("scale=1080:1920", command.FilterComplex);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
+
+    [Fact]
+    public void BuildExportCommand_FitModeCropAndPad_GenerateExpectedFilters()
+    {
+        var project = Project.CreateDefault("Fit Mode Test");
+        var tempVideo = Path.Combine(Path.GetTempPath(), $"fit_vid_{Guid.NewGuid():N}.mp4");
+        File.WriteAllText(tempVideo, "dummy-video");
+
+        try
+        {
+            project.Tracks[0].Clips.Add(new Clip
+            {
+                Name = "Vertical Clip",
+                AssetPath = tempVideo,
+                Type = AssetType.Video,
+                InPoint = TimeSpan.Zero,
+                OutPoint = TimeSpan.FromSeconds(5),
+                TimelineStart = TimeSpan.Zero
+            });
+
+            var builder = new FFmpegFilterGraphBuilder();
+
+            var cropCmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "crop_out.mp4"),
+                Resolution = ExportResolution.Fhd1080p,
+                FitMode = ExportFitMode.Crop
+            });
+            Assert.Contains("scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080", cropCmd.FilterComplex);
+            Assert.DoesNotContain("pad=1920:1080", cropCmd.FilterComplex);
+
+            var padCmd = builder.BuildExportCommand(project, new ExportSettings
+            {
+                OutputPath = Path.Combine(Path.GetTempPath(), "pad_out.mp4"),
+                Resolution = ExportResolution.Fhd1080p,
+                FitMode = ExportFitMode.Pad
+            });
+            Assert.Contains("scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2", padCmd.FilterComplex);
+        }
+        finally
+        {
+            try { File.Delete(tempVideo); } catch { }
+        }
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 3840, 2160, false)]
+    [InlineData(1920, 1080, 1280, 720, false)]
+    [InlineData(1920, 1080, 1920, 1090, false)]
+    [InlineData(1920, 1080, 1080, 1920, true)]
+    [InlineData(1920, 1080, 1080, 1080, true)]
+    [InlineData(1080, 1920, 1920, 1080, true)]
+    public void HasAspectMismatch_DetectsMismatchOverOnePercent(
+        int srcW, int srcH, int dstW, int dstH, bool expectedMismatch)
+    {
+        Assert.Equal(expectedMismatch, ExportSettings.HasAspectMismatch(srcW, srcH, dstW, dstH));
+    }
 }
