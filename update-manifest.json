@@ -1,10 +1,10 @@
 {
-  "version": "1.1.15",
-  "name": "CutCraft v1.1.15 (Export Quality)",
-  "releaseDate": "2026-12-24T08:36:00Z",
-  "releaseNotes": "CutCraft v1.1.15:\n- Match source resolution and frame rate: adds Match source as the default export preset and a Match source frame rate checkbox, initializes project canvas dimensions and frame rate from the first imported video clip, and keeps GIF exports on 720p\n- CRF encoding instead of fixed bitrate: replaces -b:v with -crf (default 18) with -maxrate (1.5x) and -bufsize (2x) caps while keeping -preset, -pix_fmt yuv420p, and the existing audio path\n- MP4 faststart: adds -movflags +faststart to MP4 exports only for faster streaming and playback startup\n- Quality selector: wires ExportQuality (Draft CRF 26, Standard CRF 20, High CRF 18) to a screen-reader-named quality control in the Export dialog\n- Aspect ratio mismatch handling: adds ExportFitMode (Pad or Crop) and announces when the first clip aspect ratio differs from the chosen preset by more than 1%, offering Fit (black bars, default) or Fill (crop)",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.14/CutCraft-v1.1.14-win-x64.zip",
+  "version": "1.1.17",
+  "name": "CutCraft v1.1.17 (Playback Screen Reader Fix)",
+  "releaseDate": "2026-12-24T18:35:00Z",
+  "releaseNotes": "CutCraft v1.1.17:\n- Stop screen reader chatter during video playback: replaced the timeline scrubber with TimelineScrubberSlider and a custom TimelineScrubberAutomationPeer that suppresses UI Automation RangeValue.Value property-changed events while playing while keeping visual playhead and timecode updates smooth at 50 Hz\n- Accurate final position on pause/stop/end: when playback pauses, stops, or reaches the end of the timeline, the scrubber raises a single value-changed event with the final position and reports its accurate value again\n- Position readout on demand: press Ctrl+Shift+P (or View -> Speak Current Position) at any time, including during playback, to hear the formatted timecode through TimelineAccessibilityNotifier and the status bar",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.17/CutCraft-v1.1.17-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 239796671,
-  "sha256Checksum": "C4332E0AFC355CC8F2E805E8C4B9619FA0788CD266FF427D8F1764E22B6BF2B0"
+  "fileSizeBytes": 227738370,
+  "sha256Checksum": "6FEEEC908D9D5E143FDE5E04BA49D19DE303ABD5309F2A6EBBB469B83DC5CDEF"
 }
