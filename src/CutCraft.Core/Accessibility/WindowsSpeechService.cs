@@ -7,18 +7,22 @@ namespace CutCraft.Core.Accessibility;
 
 public interface INvdaClient
 {
+    bool IsRunning();
     bool SpeakText(string text);
     bool CancelSpeech();
 }
 
 public interface ISapiVoice
 {
+    bool IsAvailable();
     bool Speak(string text, bool interrupt);
     bool Cancel();
 }
 
 /// <summary>
-/// Windows P/Invoke wrapper for nvdaControllerClient (nvdaController_speakText / nvdaController_cancelSpeech).
+/// Windows P/Invoke wrapper for nvdaControllerClient (nvdaController_testIfRunning /
+/// nvdaController_speakText / nvdaController_cancelSpeech).
+/// Resolves the DLL directly from AppContext.BaseDirectory without requiring PATH.
 /// Returns false cleanly when the client DLL is absent or NVDA is not running.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -27,27 +31,91 @@ public sealed class NvdaControllerClient : INvdaClient
     private const string Dll64 = "nvdaControllerClient64.dll";
     private const string Dll32 = "nvdaControllerClient32.dll";
 
+    static NvdaControllerClient()
+    {
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(NvdaControllerClient).Assembly, ResolveNvdaLibrary);
+        }
+        catch (InvalidOperationException)
+        {
+            // Resolver already registered for this assembly.
+        }
+    }
+
+    private static IntPtr ResolveNvdaLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (!string.Equals(libraryName, Dll64, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(libraryName, Dll32, StringComparison.OrdinalIgnoreCase))
+        {
+            return IntPtr.Zero;
+        }
+
+        var localPath = Path.Combine(AppContext.BaseDirectory, libraryName);
+        if (File.Exists(localPath) && NativeLibrary.TryLoad(localPath, out var handle))
+        {
+            return handle;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
+    [DllImport(Dll64, EntryPoint = "nvdaController_testIfRunning", CallingConvention = CallingConvention.StdCall)]
+    private static extern int TestIfRunning64();
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
     [DllImport(Dll64, EntryPoint = "nvdaController_speakText", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall)]
     private static extern int SpeakText64([MarshalAs(UnmanagedType.LPWStr)] string text);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
     [DllImport(Dll64, EntryPoint = "nvdaController_cancelSpeech", CallingConvention = CallingConvention.StdCall)]
     private static extern int CancelSpeech64();
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
+    [DllImport(Dll32, EntryPoint = "nvdaController_testIfRunning", CallingConvention = CallingConvention.StdCall)]
+    private static extern int TestIfRunning32();
+
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
     [DllImport(Dll32, EntryPoint = "nvdaController_speakText", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.StdCall)]
     private static extern int SpeakText32([MarshalAs(UnmanagedType.LPWStr)] string text);
 
+    [DefaultDllImportSearchPaths(DllImportSearchPath.ApplicationDirectory | DllImportSearchPath.System32)]
     [DllImport(Dll32, EntryPoint = "nvdaController_cancelSpeech", CallingConvention = CallingConvention.StdCall)]
     private static extern int CancelSpeech32();
+
+    public bool IsRunning()
+    {
+        try
+        {
+            int status = Environment.Is64BitProcess ? TestIfRunning64() : TestIfRunning32();
+            if (status != 0)
+            {
+                CrashLogger.LogWarning($"[Speech] nvdaController_testIfRunning returned {status}");
+            }
+            return status == 0;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+        {
+            CrashLogger.LogWarning($"[Speech] NVDA controller client load failed: {ex.Message}");
+            return false;
+        }
+    }
 
     public bool SpeakText(string text)
     {
         try
         {
             int status = Environment.Is64BitProcess ? SpeakText64(text) : SpeakText32(text);
+            if (status != 0)
+            {
+                CrashLogger.LogWarning($"[Speech] nvdaController_speakText returned {status}");
+            }
             return status == 0;
         }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
+            CrashLogger.LogWarning($"[Speech] NVDA controller client load failed: {ex.Message}");
             return false;
         }
     }
@@ -57,10 +125,15 @@ public sealed class NvdaControllerClient : INvdaClient
         try
         {
             int status = Environment.Is64BitProcess ? CancelSpeech64() : CancelSpeech32();
+            if (status != 0)
+            {
+                CrashLogger.LogWarning($"[Speech] nvdaController_cancelSpeech returned {status}");
+            }
             return status == 0;
         }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
         {
+            CrashLogger.LogWarning($"[Speech] NVDA controller client load failed: {ex.Message}");
             return false;
         }
     }
@@ -79,6 +152,31 @@ public sealed class SapiSpVoice : ISapiVoice
     private readonly object _gate = new();
     private object? _voice;
     private bool _initFailed;
+
+    public bool IsAvailable()
+    {
+        lock (_gate)
+        {
+            if (_voice != null)
+            {
+                return true;
+            }
+
+            if (_initFailed)
+            {
+                return false;
+            }
+
+            try
+            {
+                return Type.GetTypeFromProgID("SAPI.SpVoice") != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
     public bool Speak(string text, bool interrupt)
     {
@@ -195,6 +293,21 @@ public sealed class WindowsSpeechService : ISpeechService
     {
         _nvdaClient = nvdaClient ?? throw new ArgumentNullException(nameof(nvdaClient));
         _sapiVoice = sapiVoice ?? throw new ArgumentNullException(nameof(sapiVoice));
+    }
+
+    public string GetActiveBackend()
+    {
+        if (_nvdaClient.IsRunning())
+        {
+            return "NVDA";
+        }
+
+        if (_sapiVoice.IsAvailable())
+        {
+            return "SAPI";
+        }
+
+        return "None (neither NVDA nor SAPI available)";
     }
 
     public SpeechResult Speak(string text, bool interrupt = false)

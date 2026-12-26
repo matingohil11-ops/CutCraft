@@ -27,4 +27,11 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
   </ItemGroup>
 
+  <!-- Bundle NVDA controller client DLL next to the executable on Windows x64 only. -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows')) And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-x64')">
+    <None Include="lib\nvdaControllerClient64.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="nvdaControllerClient64.dll" />
+  </ItemGroup>
+
 </Project>

@@ -358,6 +358,17 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
         }
     }
 
+    public string ActiveSpeechBackend => _speechService.GetActiveBackend();
+
+    public string ReportStartupSpeechBackend()
+    {
+        var backend = _speechService.GetActiveBackend();
+        var message = $"Speech backend: {backend}.";
+        CrashLogger.LogInfo($"[Speech] Startup backend check: {backend}");
+        SpeakAnnouncement(message, interrupt: false);
+        return message;
+    }
+
     [RelayCommand]
     public void AnnounceProjectOverview()
     {

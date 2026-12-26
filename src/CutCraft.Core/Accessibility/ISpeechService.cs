@@ -33,6 +33,7 @@ public interface ISpeechService
 {
     SpeechResult Speak(string text, bool interrupt = false);
     SpeechResult Stop();
+    string GetActiveBackend() => "Unknown";
 }
 
 public sealed class NoOpSpeechService : ISpeechService
@@ -44,6 +45,8 @@ public sealed class NoOpSpeechService : ISpeechService
 
     public SpeechResult Stop() =>
         SpeechResult.NotImplemented("Speech cancellation is not implemented.");
+
+    public string GetActiveBackend() => "None (not implemented)";
 }
 
 /// <summary>
@@ -58,6 +61,8 @@ public sealed class LinuxSpeechService : ISpeechService
 
     public SpeechResult Stop() =>
         SpeechResult.NotImplemented("Speech cancellation is not implemented on Linux.");
+
+    public string GetActiveBackend() => "Linux stub (not implemented)";
 }
 
 public sealed class SpeechServiceAnnouncer : IAccessibilityAnnouncer

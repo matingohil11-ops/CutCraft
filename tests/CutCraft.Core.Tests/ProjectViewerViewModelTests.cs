@@ -31,13 +31,15 @@ public class ProjectViewerViewModelTests
 
     private sealed class FakeNvdaClient : INvdaClient
     {
-        public bool IsRunning { get; set; }
+        public bool Running { get; set; }
         public List<string> Spoken { get; } = new();
         public int CancelCount { get; private set; }
 
+        public bool IsRunning() => Running;
+
         public bool SpeakText(string text)
         {
-            if (!IsRunning) return false;
+            if (!Running) return false;
             Spoken.Add(text);
             return true;
         }
@@ -45,19 +47,21 @@ public class ProjectViewerViewModelTests
         public bool CancelSpeech()
         {
             CancelCount++;
-            return IsRunning;
+            return Running;
         }
     }
 
     private sealed class FakeSapiVoice : ISapiVoice
     {
-        public bool IsAvailable { get; set; } = true;
+        public bool Available { get; set; } = true;
         public List<(string Text, bool Interrupt)> Spoken { get; } = new();
         public int CancelCount { get; private set; }
 
+        public bool IsAvailable() => Available;
+
         public bool Speak(string text, bool interrupt)
         {
-            if (!IsAvailable) return false;
+            if (!Available) return false;
             Spoken.Add((text, interrupt));
             return true;
         }
@@ -65,7 +69,7 @@ public class ProjectViewerViewModelTests
         public bool Cancel()
         {
             CancelCount++;
-            return IsAvailable;
+            return Available;
         }
     }
 
@@ -217,10 +221,11 @@ public class ProjectViewerViewModelTests
     [Fact]
     public void WindowsSpeechService_UsesNvdaWhenRunning_WithoutCallingSapi()
     {
-        var nvda = new FakeNvdaClient { IsRunning = true };
-        var sapi = new FakeSapiVoice { IsAvailable = true };
+        var nvda = new FakeNvdaClient { Running = true };
+        var sapi = new FakeSapiVoice { Available = true };
         var service = new WindowsSpeechService(nvda, sapi);
 
+        Assert.Equal("NVDA", service.GetActiveBackend());
         var speakResult = service.Speak("Playing", interrupt: true);
         var stopResult = service.Stop();
 
@@ -236,10 +241,11 @@ public class ProjectViewerViewModelTests
     [Fact]
     public void WindowsSpeechService_FallsBackToSapiWhenNvdaIsNotRunning()
     {
-        var nvda = new FakeNvdaClient { IsRunning = false };
-        var sapi = new FakeSapiVoice { IsAvailable = true };
+        var nvda = new FakeNvdaClient { Running = false };
+        var sapi = new FakeSapiVoice { Available = true };
         var service = new WindowsSpeechService(nvda, sapi);
 
+        Assert.Equal("SAPI", service.GetActiveBackend());
         var speakResult = service.Speak("Project overview", interrupt: true);
         var stopResult = service.Stop();
 
@@ -256,13 +262,30 @@ public class ProjectViewerViewModelTests
     [Fact]
     public void WindowsSpeechService_ReturnsUnavailableWhenNeitherBackendWorksOrTextBlank()
     {
-        var nvda = new FakeNvdaClient { IsRunning = false };
-        var sapi = new FakeSapiVoice { IsAvailable = false };
+        var nvda = new FakeNvdaClient { Running = false };
+        var sapi = new FakeSapiVoice { Available = false };
         var service = new WindowsSpeechService(nvda, sapi);
 
+        Assert.Contains("None", service.GetActiveBackend(), StringComparison.Ordinal);
         Assert.Equal(SpeechStatus.Unavailable, service.Speak("   ").Status);
         Assert.Equal(SpeechStatus.Unavailable, service.Speak("Hello").Status);
         Assert.Equal(SpeechStatus.Unavailable, service.Stop().Status);
+    }
+
+    [Fact]
+    public void ReportStartupSpeechBackend_SpeaksAndSetsStatus()
+    {
+        var nvda = new FakeNvdaClient { Running = true };
+        var sapi = new FakeSapiVoice { Available = true };
+        var service = new WindowsSpeechService(nvda, sapi);
+        using var vm = new ProjectViewerViewModel(service);
+
+        var msg = vm.ReportStartupSpeechBackend();
+
+        Assert.Equal("Speech backend: NVDA.", msg);
+        Assert.Equal(msg, vm.AccessibilityStatus);
+        Assert.Equal([msg], nvda.Spoken);
+        Assert.Empty(sapi.Spoken);
     }
 
     [Fact]

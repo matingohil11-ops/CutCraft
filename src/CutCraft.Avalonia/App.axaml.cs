@@ -27,6 +27,7 @@ public partial class App : Application
                 uiDispatcher: action => Dispatcher.UIThread.Post(action));
 
             mainWindow.DataContext = viewModel;
+            mainWindow.Opened += (_, _) => viewModel.ReportStartupSpeechBackend();
             mainWindow.Closed += (_, _) => viewModel.Dispose();
             desktop.MainWindow = mainWindow;
         }
