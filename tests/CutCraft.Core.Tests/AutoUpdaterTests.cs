@@ -13,10 +13,10 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointFifteen()
+    public void UpdateManager_CurrentVersion_IsOnePointOnePointSeventeen()
     {
-        Assert.Equal("1.1.15", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 15), UpdateManager.CurrentVersion);
+        Assert.Equal("1.1.17", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 1, 17), UpdateManager.CurrentVersion);
     }
 
     [Fact]
