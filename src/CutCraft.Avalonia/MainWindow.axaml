@@ -9,7 +9,7 @@
         MinWidth="640"
         MinHeight="380"
         AutomationProperties.Name="CutCraft accessible project viewer"
-        AutomationProperties.HelpText="Cross-platform CutCraft project viewer. Press Ctrl+O to open a project file, Ctrl+Space or K to play or pause, Ctrl+Shift+O for a spoken project overview, and Escape to stop the overview.">
+        AutomationProperties.HelpText="Cross-platform CutCraft project viewer. Press Ctrl+O to open a project file, Ctrl+Space or K to play or pause, Ctrl+Shift+O for a spoken project overview, and Escape to cancel speech.">
 
     <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="12">
 
@@ -30,7 +30,7 @@
                     Padding="14,8"
                     MinWidth="96"
                     AutomationProperties.Name="{Binding PlayPauseAccessibleName}"
-                    AutomationProperties.HelpText="Plays or pauses the timeline. Shortcuts: Ctrl+Space or K anywhere, Space when focus is not on a button, or Enter or Space when focused." />
+                    AutomationProperties.HelpText="Plays or pauses audio playback. Shortcuts: Ctrl+Space or K anywhere, Space when focus is not on a button, or Enter or Space when focused." />
 
             <Button x:Name="OverviewButton"
                     Grid.Column="2"
@@ -38,7 +38,7 @@
                     Command="{Binding AnnounceProjectOverviewCommand}"
                     Padding="14,8"
                     AutomationProperties.Name="Project overview"
-                    AutomationProperties.HelpText="Speaks an overview of the project's tracks, clips, gaps, markers, captions, total length, and master volume. Shortcut: Ctrl+Shift+O. Press Escape to stop speaking." />
+                    AutomationProperties.HelpText="Speaks an overview of the project's tracks, clips, gaps, markers, captions, total length, and master volume. Shortcut: Ctrl+Shift+O. Press Escape to cancel speech." />
 
             <StackPanel Grid.Column="4"
                         Orientation="Horizontal"
@@ -88,7 +88,7 @@
                  BorderBrush="#40404C"
                  BorderThickness="1"
                  AutomationProperties.Name="Tracks and clips"
-                 AutomationProperties.HelpText="Lists all tracks and clips in timeline order. Use Up and Down arrow keys to browse items. Each row reads its track, clip name, start time, and duration. Press Ctrl+O to open a project, Ctrl+Space or K to play or pause, Ctrl+Shift+O for a spoken project overview, and Escape to stop the overview.">
+                 AutomationProperties.HelpText="Lists all tracks and clips in timeline order. Use Up and Down arrow keys to browse items. Each row reads its track, clip name, start time, and duration. Press Ctrl+O to open a project, Ctrl+Space or K to play or pause, Ctrl+Shift+O for a spoken project overview, and Escape to cancel speech.">
             <ListBox.Styles>
                 <Style Selector="ListBoxItem" x:DataType="vm:TimelineClipRow">
                     <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />

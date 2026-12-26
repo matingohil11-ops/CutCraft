@@ -1,10 +1,10 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CutCraft.Core.Accessibility;
 using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Models;
+using CutCraft.Core.Playback;
 using CutCraft.Core.Serialization;
 using CutCraft.Core.Services;
 using CutCraft.Core.Timeline;
@@ -15,16 +15,20 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
 {
     private readonly TimelineEngine _timelineEngine;
     private readonly ISpeechService _speechService;
-    private readonly IPlaybackTimer? _playbackTimer;
+    private readonly IAudioPlaybackPlayer? _audioPlayer;
     private readonly IProjectFilePicker? _filePicker;
-    private readonly Func<TimeSpan>? _elapsedProvider;
-    private readonly Stopwatch _playbackStopwatch = new();
-    private TimeSpan _playbackStartTime = TimeSpan.Zero;
+    private readonly Func<string, bool> _fileExists;
+    private readonly Action<Action> _uiDispatcher;
+    private Track? _activeTrack;
+    private Clip? _activeClip;
+    private string? _loadedMediaPath;
     private bool _announcingProjectOverview;
+    private bool _manualStopInProgress;
     private bool _disposed;
 
     public TimelineAccessibilityNotifier Notifier { get; }
     public ISpeechService SpeechService => _speechService;
+    public SpeechResult? LastSpeechResult { get; private set; }
     public ObservableCollection<TimelineClipRow> TimelineRows { get; } = new();
 
     public bool IsProjectOverviewSpeaking { get; private set; }
@@ -60,7 +64,7 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
     private double _playbackSpeed = 1.0;
 
     [ObservableProperty]
-    private string _accessibilityStatus = "Ready. Press Ctrl+O to open a project, Ctrl+Space or K to play or pause, or Ctrl+Shift+O for a project overview.";
+    private string _accessibilityStatus = "Ready. Press Ctrl+O to open a project, Ctrl+Space or K to play or pause, Ctrl+Shift+O for a project overview, or Escape to stop speech.";
 
     [ObservableProperty]
     private string _emptyListMessage = "No clips in project. Press Ctrl+O to open a project file.";
@@ -74,31 +78,27 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
 
     public ProjectViewerViewModel(
         ISpeechService? speechService = null,
-        IPlaybackTimer? playbackTimer = null,
+        IAudioPlaybackPlayer? audioPlayer = null,
         IProjectFilePicker? filePicker = null,
         TimelineEngine? timelineEngine = null,
-        Func<TimeSpan>? elapsedProvider = null)
+        Func<string, bool>? fileExists = null,
+        Action<Action>? uiDispatcher = null)
     {
-        _speechService = speechService ?? NoOpSpeechService.Instance;
-        _playbackTimer = playbackTimer;
+        _speechService = speechService ?? LinuxSpeechService.Instance;
+        _audioPlayer = audioPlayer;
         _filePicker = filePicker;
         _timelineEngine = timelineEngine ?? new TimelineEngine();
-        _elapsedProvider = elapsedProvider;
+        _fileExists = fileExists ?? File.Exists;
+        _uiDispatcher = uiDispatcher ?? (static action => action());
 
-        Notifier = new TimelineAccessibilityNotifier(new SpeechServiceAnnouncer(_speechService));
-        Notifier.SpokenMessageGenerated += (_, msg) =>
-        {
-            if (!_announcingProjectOverview)
-            {
-                IsProjectOverviewSpeaking = false;
-            }
-            AccessibilityStatus = msg;
-        };
+        // Route all Notifier announcements through SpeakAnnouncement so every message goes through ISpeechService exactly once.
+        Notifier = new TimelineAccessibilityNotifier(announcer: null);
+        Notifier.SpokenMessageGenerated += (_, msg) => SpeakAnnouncement(msg, interrupt: false);
 
-        if (_playbackTimer != null)
+        if (_audioPlayer != null)
         {
-            _playbackTimer.Interval = TimeSpan.FromMilliseconds(20);
-            _playbackTimer.Tick += PlaybackTimer_Tick;
+            _audioPlayer.TimeChanged += OnPlayerTimeChanged;
+            _audioPlayer.StateChanged += OnPlayerStateChanged;
         }
 
         RebuildTimelineRows();
@@ -179,15 +179,15 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
     {
         try
         {
-            if (IsPlaying)
-            {
-                PausePlayback();
-            }
+            StopPlayerInternal();
 
             var loaded = ProjectSerializer.LoadFromFile(filePath);
             CurrentProject = loaded;
             CurrentProject.IsDirty = false;
             CurrentProjectFilePath = filePath;
+            _activeTrack = null;
+            _activeClip = null;
+            _loadedMediaPath = null;
             PlayheadPosition = TimeSpan.Zero;
             CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
             RebuildTimelineRows();
@@ -201,7 +201,7 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void TogglePlayPause()
+    public async Task TogglePlayPauseAsync()
     {
         if (IsPlaying)
         {
@@ -209,11 +209,11 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
         }
         else
         {
-            StartPlayback();
+            await StartPlaybackAsync();
         }
     }
 
-    public void StartPlayback()
+    public async Task StartPlaybackAsync()
     {
         if (CurrentProject.Duration <= TimeSpan.Zero)
         {
@@ -227,54 +227,135 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
             CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
         }
 
-        IsPlaying = true;
-        PlayPauseButtonText = "Pause";
-        PlayPauseAccessibleName = "Pause";
-        _playbackStartTime = PlayheadPosition;
-        if (_elapsedProvider == null)
+        var match = TimelinePlaybackMapper.FindActiveClip(CurrentProject, PlayheadPosition);
+        if (match == null)
         {
-            _playbackStopwatch.Restart();
+            Notifier.Announce("No clip at current playhead position.");
+            return;
         }
-        _playbackTimer?.Start();
 
-        CrashLogger.LogInfo($"[Playback] Playing from {PlayheadPosition:hh\\:mm\\:ss\\.ff} (Duration={CurrentProject.Duration:hh\\:mm\\:ss\\.ff})");
-        Notifier.Announce("Playing");
+        if (string.IsNullOrWhiteSpace(match.Clip.AssetPath))
+        {
+            Notifier.Announce($"Media file missing for clip '{match.Clip.Name}': no file path specified.");
+            return;
+        }
+
+        if (!_fileExists(match.Clip.AssetPath))
+        {
+            Notifier.Announce($"Media file missing for clip '{match.Clip.Name}': {match.Clip.AssetPath}");
+            return;
+        }
+
+        if (_audioPlayer == null)
+        {
+            Notifier.Announce("Audio player is not available.");
+            return;
+        }
+
+        try
+        {
+            if (!string.Equals(_loadedMediaPath, match.Clip.AssetPath, StringComparison.Ordinal))
+            {
+                await _audioPlayer.OpenAsync(match.Clip.AssetPath);
+                _loadedMediaPath = match.Clip.AssetPath;
+            }
+
+            _activeTrack = match.Track;
+            _activeClip = match.Clip;
+
+            var (effectiveVolume, isMuted) = TimelineEngine.ComputePreviewAudio(
+                match.Clip,
+                match.Track,
+                CurrentProject.MasterVolume,
+                CurrentProject.IsMasterMuted,
+                PlayheadPosition);
+            _audioPlayer.Volume = isMuted ? 0.0 : effectiveVolume;
+            _audioPlayer.PlaybackRate = Math.Clamp(match.Clip.Speed * PlaybackSpeed, 0.25, 4.0);
+
+            var targetSourceTime = TimelinePlaybackMapper.TimelineToSourcePosition(match.Clip, PlayheadPosition);
+            _audioPlayer.Seek(targetSourceTime);
+
+            SetPlayingUiState(true);
+            _audioPlayer.Play();
+
+            CrashLogger.LogInfo($"[Playback] Playing '{match.Clip.Name}' from {PlayheadPosition:hh\\:mm\\:ss\\.ff} (source {targetSourceTime:hh\\:mm\\:ss\\.ff})");
+            Notifier.Announce("Playing");
+        }
+        catch (Exception ex)
+        {
+            SetPlayingUiState(false);
+            CrashLogger.LogError($"[Playback] Failed to play '{match.Clip.AssetPath}'", ex);
+            Notifier.Announce($"Error playing audio for '{match.Clip.Name}': {ex.Message}");
+        }
     }
 
     public void PausePlayback()
     {
-        IsPlaying = false;
-        PlayPauseButtonText = "Play";
-        PlayPauseAccessibleName = "Play";
-        _playbackStopwatch.Stop();
-        _playbackTimer?.Stop();
+        _manualStopInProgress = true;
+        try
+        {
+            _audioPlayer?.Pause();
+        }
+        finally
+        {
+            _manualStopInProgress = false;
+        }
 
+        SetPlayingUiState(false);
         CrashLogger.LogInfo($"[Playback] Paused at {PlayheadPosition:hh\\:mm\\:ss\\.ff}");
         Notifier.Announce("Paused");
     }
 
-    private void PlaybackTimer_Tick(object? sender, EventArgs e)
+    public async Task SeekToAsync(TimeSpan targetPosition)
     {
-        if (!IsPlaying)
+        var clamped = targetPosition < TimeSpan.Zero ? TimeSpan.Zero : targetPosition;
+        if (CurrentProject.Duration <= TimeSpan.Zero)
         {
-            return;
+            clamped = TimeSpan.Zero;
+        }
+        else if (clamped > CurrentProject.Duration)
+        {
+            clamped = CurrentProject.Duration;
         }
 
-        var elapsed = _elapsedProvider != null ? _elapsedProvider() : _playbackStopwatch.Elapsed;
-        var scaledElapsed = TimeSpan.FromSeconds(elapsed.TotalSeconds * PlaybackSpeed);
-        var newPosition = _playbackStartTime + scaledElapsed;
-
-        if (CurrentProject.Duration > TimeSpan.Zero && newPosition >= CurrentProject.Duration)
-        {
-            PlayheadPosition = CurrentProject.Duration;
-            CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
-            PausePlayback();
-            Notifier.Announce("Reached end of timeline.");
-            return;
-        }
-
-        PlayheadPosition = newPosition;
+        PlayheadPosition = clamped;
         CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
+
+        if (_audioPlayer == null)
+        {
+            return;
+        }
+
+        var match = TimelinePlaybackMapper.FindActiveClip(CurrentProject, clamped);
+        if (match == null)
+        {
+            _activeTrack = null;
+            _activeClip = null;
+            if (IsPlaying)
+            {
+                PausePlayback();
+                Notifier.Announce("No clip at current playhead position.");
+            }
+            return;
+        }
+
+        if (_activeClip == match.Clip && string.Equals(_loadedMediaPath, match.Clip.AssetPath, StringComparison.Ordinal))
+        {
+            var sourcePos = TimelinePlaybackMapper.TimelineToSourcePosition(match.Clip, clamped);
+            _audioPlayer.Seek(sourcePos);
+            return;
+        }
+
+        if (IsPlaying)
+        {
+            StopPlayerInternal();
+            await StartPlaybackAsync();
+        }
+        else
+        {
+            _activeTrack = match.Track;
+            _activeClip = match.Clip;
+        }
     }
 
     [RelayCommand]
@@ -285,8 +366,7 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
         IsProjectOverviewSpeaking = true;
         try
         {
-            _speechService.Stop();
-            Notifier.Announce(overview);
+            SpeakAnnouncement(overview, interrupt: true);
         }
         finally
         {
@@ -302,11 +382,125 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CancelSpeech();
+    }
+
+    [RelayCommand]
+    public void CancelSpeech()
+    {
+        bool wasOverview = IsProjectOverviewSpeaking;
         IsProjectOverviewSpeaking = false;
-        _speechService.Stop();
-        _speechService.Speak("Overview stopped.", interrupt: true);
-        ProjectOverviewStopped?.Invoke(this, EventArgs.Empty);
-        AccessibilityStatus = "Overview stopped.";
+        LastSpeechResult = _speechService.Stop();
+        AccessibilityStatus = wasOverview ? "Overview stopped." : "Speech stopped.";
+        if (wasOverview)
+        {
+            ProjectOverviewStopped?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private SpeechResult SpeakAnnouncement(string message, bool interrupt)
+    {
+        if (!_announcingProjectOverview)
+        {
+            IsProjectOverviewSpeaking = false;
+        }
+
+        AccessibilityStatus = message;
+        var result = _speechService.Speak(message, interrupt);
+        LastSpeechResult = result;
+        return result;
+    }
+
+    private void OnPlayerTimeChanged(object? sender, TimeSpan sourceTime)
+    {
+        _uiDispatcher(() =>
+        {
+            if (_disposed || !IsPlaying || _activeClip == null)
+            {
+                return;
+            }
+
+            var timelinePos = TimelinePlaybackMapper.SourceToTimelinePosition(_activeClip, sourceTime);
+            PlayheadPosition = timelinePos;
+            CurrentTimecode = TimelineEngine.FormatTimecode(timelinePos, CurrentProject.FrameRate);
+
+            if (sourceTime >= _activeClip.OutPoint)
+            {
+                HandleActiveClipEnded();
+            }
+        });
+    }
+
+    private void OnPlayerStateChanged(object? sender, AudioPlaybackState state)
+    {
+        _uiDispatcher(() =>
+        {
+            if (_disposed || _manualStopInProgress)
+            {
+                return;
+            }
+
+            if (state == AudioPlaybackState.Stopped && IsPlaying)
+            {
+                HandleActiveClipEnded();
+            }
+        });
+    }
+
+    private void HandleActiveClipEnded()
+    {
+        if (_activeClip != null)
+        {
+            PlayheadPosition = _activeClip.TimelineEnd;
+            CurrentTimecode = TimelineEngine.FormatTimecode(PlayheadPosition, CurrentProject.FrameRate);
+        }
+
+        _manualStopInProgress = true;
+        try
+        {
+            _audioPlayer?.Pause();
+        }
+        finally
+        {
+            _manualStopInProgress = false;
+        }
+
+        SetPlayingUiState(false);
+
+        if (CurrentProject.Duration > TimeSpan.Zero && PlayheadPosition >= CurrentProject.Duration)
+        {
+            Notifier.Announce("Reached end of timeline.");
+        }
+        else
+        {
+            Notifier.Announce("Paused");
+        }
+    }
+
+    private void StopPlayerInternal()
+    {
+        _manualStopInProgress = true;
+        try
+        {
+            _audioPlayer?.Stop();
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.LogWarning($"[Playback] Error stopping audio player: {ex.Message}");
+        }
+        finally
+        {
+            _manualStopInProgress = false;
+        }
+
+        SetPlayingUiState(false);
+    }
+
+    private void SetPlayingUiState(bool playing)
+    {
+        IsPlaying = playing;
+        PlayPauseButtonText = playing ? "Pause" : "Play";
+        PlayPauseAccessibleName = playing ? "Pause" : "Play";
     }
 
     public void Dispose()
@@ -317,12 +511,11 @@ public partial class ProjectViewerViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
-        _playbackStopwatch.Stop();
-        if (_playbackTimer != null)
+        if (_audioPlayer != null)
         {
-            _playbackTimer.Tick -= PlaybackTimer_Tick;
-            _playbackTimer.Stop();
-            _playbackTimer.Dispose();
+            _audioPlayer.TimeChanged -= OnPlayerTimeChanged;
+            _audioPlayer.StateChanged -= OnPlayerStateChanged;
+            _audioPlayer.Dispose();
         }
     }
 }

@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using CutCraft.Core.Accessibility;
 using CutCraft.Core.ViewModels;
+using CutCraft.Media.Playback;
 
 namespace CutCraft.Avalonia;
 
@@ -19,9 +21,10 @@ public partial class App : Application
         {
             var mainWindow = new MainWindow();
             var viewModel = new ProjectViewerViewModel(
-                speechService: NoOpSpeechService.Instance,
-                playbackTimer: new AvaloniaPlaybackTimer(),
-                filePicker: new AvaloniaProjectFilePicker(mainWindow));
+                speechService: PlatformSpeechServiceFactory.Create(),
+                audioPlayer: new LibVlcAudioPlayer(),
+                filePicker: new AvaloniaProjectFilePicker(mainWindow),
+                uiDispatcher: action => Dispatcher.UIThread.Post(action));
 
             mainWindow.DataContext = viewModel;
             mainWindow.Closed += (_, _) => viewModel.Dispose();

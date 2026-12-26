@@ -1,22 +1,63 @@
 namespace CutCraft.Core.Accessibility;
 
+public enum SpeechStatus
+{
+    Spoken,
+    Cancelled,
+    NotImplemented,
+    Unavailable,
+    Failed
+}
+
+public sealed record SpeechResult(SpeechStatus Status, string? Backend = null, string? Message = null)
+{
+    public bool Succeeded => Status is SpeechStatus.Spoken or SpeechStatus.Cancelled;
+
+    public static SpeechResult Spoken(string backend) =>
+        new(SpeechStatus.Spoken, backend);
+
+    public static SpeechResult Cancelled(string backend) =>
+        new(SpeechStatus.Cancelled, backend);
+
+    public static SpeechResult NotImplemented(string reason) =>
+        new(SpeechStatus.NotImplemented, "None", reason);
+
+    public static SpeechResult Unavailable(string reason) =>
+        new(SpeechStatus.Unavailable, "None", reason);
+
+    public static SpeechResult Failed(string backend, string reason) =>
+        new(SpeechStatus.Failed, backend, reason);
+}
+
 public interface ISpeechService
 {
-    void Speak(string text, bool interrupt = false);
-    void Stop();
+    SpeechResult Speak(string text, bool interrupt = false);
+    SpeechResult Stop();
 }
 
 public sealed class NoOpSpeechService : ISpeechService
 {
     public static NoOpSpeechService Instance { get; } = new();
 
-    public void Speak(string text, bool interrupt = false)
-    {
-    }
+    public SpeechResult Speak(string text, bool interrupt = false) =>
+        SpeechResult.NotImplemented("Speech output is not implemented.");
 
-    public void Stop()
-    {
-    }
+    public SpeechResult Stop() =>
+        SpeechResult.NotImplemented("Speech cancellation is not implemented.");
+}
+
+/// <summary>
+/// Explicit Linux stub. Does not pretend to speak and always reports NotImplemented.
+/// </summary>
+public sealed class LinuxSpeechService : ISpeechService
+{
+    public static LinuxSpeechService Instance { get; } = new();
+
+    public SpeechResult Speak(string text, bool interrupt = false) =>
+        SpeechResult.NotImplemented("Speech output is not implemented on Linux.");
+
+    public SpeechResult Stop() =>
+        SpeechResult.NotImplemented("Speech cancellation is not implemented on Linux.");
 }
 
 public sealed class SpeechServiceAnnouncer : IAccessibilityAnnouncer

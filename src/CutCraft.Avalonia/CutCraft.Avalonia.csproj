@@ -22,4 +22,9 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.2" />
   </ItemGroup>
 
+  <!-- Bundle LibVLC native binaries on Windows only; Ubuntu CI builds against managed LibVLCSharp only. -->
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
+  </ItemGroup>
+
 </Project>

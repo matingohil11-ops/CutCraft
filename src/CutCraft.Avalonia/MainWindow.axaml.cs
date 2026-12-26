@@ -41,14 +41,14 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
         {
-            vm.TogglePlayPause();
+            _ = vm.TogglePlayPauseAsync();
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && vm.IsProjectOverviewSpeaking)
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
-            vm.StopProjectOverview();
+            vm.CancelSpeech();
             e.Handled = true;
             return;
         }
@@ -60,14 +60,14 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.K && e.KeyModifiers == KeyModifiers.None)
         {
-            vm.TogglePlayPause();
+            _ = vm.TogglePlayPauseAsync();
             e.Handled = true;
             return;
         }
 
         if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && !IsInsideControl<Button>(e.Source))
         {
-            vm.TogglePlayPause();
+            _ = vm.TogglePlayPauseAsync();
             e.Handled = true;
         }
     }
