@@ -32,7 +32,7 @@ public class SplitClipCommand : ICommand
         _originalIndex = _track.Clips.IndexOf(_originalClip);
         if (_originalIndex < 0) return;
 
-        var relativeSeconds = (_splitTimelineTime - _originalClip.TimelineStart).TotalSeconds * _originalClip.Speed;
+        var relativeSeconds = (_splitTimelineTime - _originalClip.TimelineStart).TotalSeconds * Math.Max(0.1, _originalClip.Speed);
         var sourceSplitPoint = _originalClip.InPoint + TimeSpan.FromSeconds(relativeSeconds);
 
         _leftClip = _originalClip.Clone();

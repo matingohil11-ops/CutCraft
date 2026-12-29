@@ -377,7 +377,7 @@ public static class SrtSubtitleService
 
         foreach (var caption in captions)
         {
-            if (caption.Text.Contains(searchText, comparison))
+            if (!string.IsNullOrEmpty(caption.Text) && caption.Text.Contains(searchText, comparison))
             {
                 caption.Text = caption.Text.Replace(searchText, replaceText, comparison);
                 count++;

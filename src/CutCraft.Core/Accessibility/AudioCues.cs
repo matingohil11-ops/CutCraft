@@ -114,7 +114,17 @@ public class SystemAudioCueService : IAudioCueService, IDisposable
     {
         while (true)
         {
-            _signal.WaitOne();
+            try
+            {
+                if (!_signal.WaitOne())
+                {
+                    continue;
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
 
             CueRequest? next;
             lock (_gate)
@@ -146,13 +156,24 @@ public class SystemAudioCueService : IAudioCueService, IDisposable
 
     public void Dispose()
     {
+        Thread? workerToJoin;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
             _pendingCue = null;
+            workerToJoin = _workerThread;
             _signal.Set();
         }
-        _signal.Dispose();
+
+        if (workerToJoin != null && Thread.CurrentThread != workerToJoin)
+        {
+            workerToJoin.Join(1000);
+        }
+
+        if (workerToJoin == null || !workerToJoin.IsAlive)
+        {
+            _signal.Dispose();
+        }
     }
 }

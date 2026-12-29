@@ -48,6 +48,13 @@ public class FFmpegFilterGraphBuilder
         }
 
         var (width, height) = settings.GetDimensions(project);
+        bool includeVideo = settings.Format != ExportFormat.AudioOnlyMp3;
+        bool includeAudio = settings.Format != ExportFormat.Gif;
+        if (includeVideo && settings.Format == ExportFormat.Mp4)
+        {
+            width = Math.Max(2, width - (width % 2));
+            height = Math.Max(2, height - (height % 2));
+        }
         double fps = settings.FrameRate;
         if (settings.MatchSourceFrameRate)
         {
@@ -59,8 +66,6 @@ public class FFmpegFilterGraphBuilder
         }
         if (fps <= 0) fps = project.FrameRate;
         if (fps <= 0) fps = 30.0;
-        bool includeVideo = settings.Format != ExportFormat.AudioOnlyMp3;
-        bool includeAudio = settings.Format != ExportFormat.Gif;
 
         var inputs = new List<string>();
         var inputIndexMap = new Dictionary<string, int>();
@@ -126,18 +131,22 @@ public class FFmpegFilterGraphBuilder
                     }
                     vFilters.Add($"trim=start={inSec.ToString("F3", CultureInfo.InvariantCulture)}:end={outSec.ToString("F3", CultureInfo.InvariantCulture)}");
                     vFilters.Add($"setpts={((1.0 / speed)).ToString("F4", CultureInfo.InvariantCulture)}*(PTS-STARTPTS)");
+
+                    // Apply orientation and flip transforms before scaling/padding so rotated clips keep target canvas dimensions
+                    ApplyClipOrientationFilters(clip, vFilters);
+
                     if (settings.FitMode == ExportFitMode.Crop)
                     {
-                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}");
+                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1");
                     }
                     else
                     {
-                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+                        vFilters.Add($"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1");
                     }
                     vFilters.Add($"fps={fps.ToString("F2", CultureInfo.InvariantCulture)}");
 
-                    // Phase 9: Apply clip transformations (Orientation, Flip, Pan & Zoom)
-                    ApplyClipTransformFilters(clip, vFilters, width, height, fps);
+                    // Phase 9: Apply Pan & Zoom transform after sizing to canvas
+                    ApplyClipPanZoomFilters(clip, vFilters, width, height, fps);
 
                     // Apply clip effects
                     foreach (var effect in clip.Effects)
@@ -221,8 +230,8 @@ public class FFmpegFilterGraphBuilder
                             ? baseVideoClips[i].TransitionIn!
                             : new Transition { Type = TransitionType.CrossFade, Duration = TimeSpan.FromSeconds(1) };
                         double maxAllowedTrans = Math.Min(baseVideoClips[i - 1].TimelineDuration.TotalSeconds, baseVideoClips[i].TimelineDuration.TotalSeconds) * 0.5;
-                        double transDur = Math.Max(0.1, Math.Min(trans.Duration.TotalSeconds, maxAllowedTrans));
-                        double offset = Math.Max(0.1, runningOffset - transDur);
+                        double transDur = Math.Max(0.01, Math.Min(trans.Duration.TotalSeconds, maxAllowedTrans));
+                        double offset = Math.Max(0.0, runningOffset - transDur);
                         xfadeDurations.Add(transDur);
 
                         string transName = trans.ToFFmpegXfadeTransition();
@@ -258,7 +267,7 @@ public class FFmpegFilterGraphBuilder
                     ? orderedBaseForTransitions[i].TransitionIn!
                     : new Transition { Type = TransitionType.CrossFade, Duration = TimeSpan.FromSeconds(1) };
                 double maxAllowedTrans = Math.Min(orderedBaseForTransitions[i - 1].TimelineDuration.TotalSeconds, orderedBaseForTransitions[i].TimelineDuration.TotalSeconds) * 0.5;
-                xfadeDurations.Add(Math.Max(0.1, Math.Min(trans.Duration.TotalSeconds, maxAllowedTrans)));
+                xfadeDurations.Add(Math.Max(0.01, Math.Min(trans.Duration.TotalSeconds, maxAllowedTrans)));
             }
         }
 
@@ -349,11 +358,11 @@ public class FFmpegFilterGraphBuilder
                 switch (overlay.Animation)
                 {
                     case TextAnimationType.SlideUp:
-                        yExpr = $"if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),{posY}+(1-(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)})*60,{posY})";
+                        yExpr = $"'if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),{posY}+(1-(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)})*60,{posY})'";
                         drawTextParts.Add($"alpha='if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)},if(gt(t,{tEnd.ToString("F3", CultureInfo.InvariantCulture)}-{aDur.ToString("F3", CultureInfo.InvariantCulture)}),({tEnd.ToString("F3", CultureInfo.InvariantCulture)}-t)/{aDur.ToString("F3", CultureInfo.InvariantCulture)},1))'");
                         break;
                     case TextAnimationType.SlideLeft:
-                        xExpr = $"if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),{baseXExpr}-(1-(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)})*120,{baseXExpr})";
+                        xExpr = $"'if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),{baseXExpr}-(1-(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)})*120,{baseXExpr})'";
                         drawTextParts.Add($"alpha='if(lt(t,{tStart.ToString("F3", CultureInfo.InvariantCulture)}+{aDur.ToString("F3", CultureInfo.InvariantCulture)}),(t-{tStart.ToString("F3", CultureInfo.InvariantCulture)})/{aDur.ToString("F3", CultureInfo.InvariantCulture)},if(gt(t,{tEnd.ToString("F3", CultureInfo.InvariantCulture)}-{aDur.ToString("F3", CultureInfo.InvariantCulture)}),({tEnd.ToString("F3", CultureInfo.InvariantCulture)}-t)/{aDur.ToString("F3", CultureInfo.InvariantCulture)},1))'");
                         break;
                     case TextAnimationType.Fade:
@@ -615,7 +624,8 @@ public class FFmpegFilterGraphBuilder
 
                 if (allAudioLabels.Count > 1)
                 {
-                    filterGraph.Append($"{string.Join("", allAudioLabels)}amix=inputs={allAudioLabels.Count}:duration=first:dropout_transition=2[a_mixed];\n");
+                    var mixDuration = baseAudioOut != null ? "first" : "longest";
+                    filterGraph.Append($"{string.Join("", allAudioLabels)}amix=inputs={allAudioLabels.Count}:duration={mixDuration}:dropout_transition=2[a_mixed];\n");
                     finalAudioOut = "a_mixed";
                     hasAudioContent = true;
                 }
@@ -710,7 +720,7 @@ public class FFmpegFilterGraphBuilder
         };
     }
 
-    private static void ApplyClipTransformFilters(Clip clip, List<string> vFilters, int width, int height, double fps)
+    private static void ApplyClipOrientationFilters(Clip clip, List<string> vFilters)
     {
         if (clip.Rotation == 90)
         {
@@ -733,7 +743,10 @@ public class FFmpegFilterGraphBuilder
         {
             vFilters.Add("vflip");
         }
+    }
 
+    private static void ApplyClipPanZoomFilters(Clip clip, List<string> vFilters, int width, int height, double fps)
+    {
         var fpsStr = fps.ToString("F2", CultureInfo.InvariantCulture);
         switch (clip.PanZoom)
         {
@@ -873,9 +886,14 @@ public class FFmpegFilterGraphBuilder
     {
         if (string.IsNullOrWhiteSpace(hex)) return "white";
         var clean = hex.Trim().TrimStart('#');
-        if (clean.Length == 6 || clean.Length == 8)
+        if (clean.Length == 6)
         {
             return "0x" + clean;
+        }
+        if (clean.Length == 8)
+        {
+            // Convert WPF #AARRGGBB to FFmpeg 0xRRGGBBAA
+            return "0x" + clean[2..] + clean[..2];
         }
         return hex;
     }

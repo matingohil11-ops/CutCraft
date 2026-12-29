@@ -2613,7 +2613,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var relativeSeconds = (PlayheadPosition - SelectedClip.TimelineStart).TotalSeconds * SelectedClip.Speed;
+        var relativeSeconds = (PlayheadPosition - SelectedClip.TimelineStart).TotalSeconds * Math.Max(0.1, SelectedClip.Speed);
         var newInPoint = SelectedClip.InPoint + TimeSpan.FromSeconds(relativeSeconds);
 
         ICommand cmd = IsRippleEditEnabled
@@ -2641,7 +2641,7 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var relativeSeconds = (PlayheadPosition - SelectedClip.TimelineStart).TotalSeconds * SelectedClip.Speed;
+        var relativeSeconds = (PlayheadPosition - SelectedClip.TimelineStart).TotalSeconds * Math.Max(0.1, SelectedClip.Speed);
         var newOutPoint = SelectedClip.InPoint + TimeSpan.FromSeconds(relativeSeconds);
 
         ICommand cmd = IsRippleEditEnabled
@@ -2790,7 +2790,7 @@ public partial class MainViewModel : ObservableObject
         CommandManager.Execute(cmd);
         SelectedCaption = caption;
         RefreshProjectTimelineState();
-        Notifier.Announce($"Added caption #{index}: '{captionText}' at {start:mm\\:ss}");
+        Notifier.Announce($"Added caption #{caption.Index}: '{captionText}' at {start:mm\\:ss}");
     }
 
     [RelayCommand]
@@ -2810,8 +2810,10 @@ public partial class MainViewModel : ObservableObject
     {
         if (SelectedCaption == null) return;
 
-        var start = TimeSpan.FromSeconds(Math.Max(0, CaptionEditorStartSeconds));
-        var end = TimeSpan.FromSeconds(Math.Max(start.TotalSeconds + 0.1, CaptionEditorEndSeconds));
+        var startSec = double.IsFinite(CaptionEditorStartSeconds) ? Math.Max(0, CaptionEditorStartSeconds) : 0.0;
+        var endSec = double.IsFinite(CaptionEditorEndSeconds) ? Math.Max(startSec + 0.1, CaptionEditorEndSeconds) : startSec + 0.1;
+        var start = TimeSpan.FromSeconds(startSec);
+        var end = TimeSpan.FromSeconds(endSec);
         var newValues = new CaptionItem(
             SelectedCaption.Index,
             start,
@@ -3010,8 +3012,10 @@ public partial class MainViewModel : ObservableObject
     {
         if (SelectedOverlay == null) return;
 
-        var start = TimeSpan.FromSeconds(Math.Max(0, OverlayEditorStartSeconds));
-        var duration = TimeSpan.FromSeconds(Math.Max(0.5, OverlayEditorDurationSeconds));
+        var startSec = double.IsFinite(OverlayEditorStartSeconds) ? Math.Max(0, OverlayEditorStartSeconds) : 0.0;
+        var durationSec = double.IsFinite(OverlayEditorDurationSeconds) ? Math.Max(0.5, OverlayEditorDurationSeconds) : 4.0;
+        var start = TimeSpan.FromSeconds(startSec);
+        var duration = TimeSpan.FromSeconds(durationSec);
         var fontSize = double.IsFinite(OverlayEditorFontSize) ? Math.Clamp(OverlayEditorFontSize, 8.0, 300.0) : 48.0;
         var animDuration = double.IsFinite(OverlayEditorAnimationDuration) ? Math.Max(0.0, OverlayEditorAnimationDuration) : 0.6;
         var borderWidth = Math.Max(0, OverlayEditorBorderWidth);

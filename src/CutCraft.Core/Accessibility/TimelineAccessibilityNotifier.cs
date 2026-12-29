@@ -44,7 +44,10 @@ public class TimelineAccessibilityNotifier
 
     public void AnnouncePlayheadMoved(TimeSpan position, Clip? activeClip, double fps = 30.0)
     {
-        var timeStr = $"{position.Minutes} minutes {position.Seconds} seconds {position.Milliseconds} milliseconds";
+        var hours = (int)position.TotalHours;
+        var timeStr = hours > 0
+            ? $"{hours} {(hours == 1 ? "hour" : "hours")} {position.Minutes} minutes {position.Seconds} seconds {position.Milliseconds} milliseconds"
+            : $"{position.Minutes} minutes {position.Seconds} seconds {position.Milliseconds} milliseconds";
         if (activeClip != null)
         {
             var relativeIn = position - activeClip.TimelineStart;

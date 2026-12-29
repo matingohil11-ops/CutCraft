@@ -54,12 +54,28 @@ public class FFprobeMediaAnalyzer : IMediaAnalyzer
             }
             else
             {
-                var stdout = await process.StandardOutput.ReadToEndAsync(ct).ConfigureAwait(false);
-                await process.WaitForExitAsync(ct).ConfigureAwait(false);
-
-                if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
+                try
                 {
-                    ParseFfprobeJson(stdout, asset);
+                    var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+                    var stderrTask = process.StandardError.ReadToEndAsync(ct);
+                    await process.WaitForExitAsync(ct).ConfigureAwait(false);
+                    var stdout = await stdoutTask.ConfigureAwait(false);
+                    await stderrTask.ConfigureAwait(false);
+
+                    if (process.ExitCode == 0 && !string.IsNullOrWhiteSpace(stdout))
+                    {
+                        ParseFfprobeJson(stdout, asset);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    try
+                    {
+                        if (!process.HasExited)
+                            process.Kill(entireProcessTree: true);
+                    }
+                    catch { }
+                    throw;
                 }
             }
         }
