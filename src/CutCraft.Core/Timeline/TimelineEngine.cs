@@ -165,14 +165,19 @@ public class TimelineEngine
         }
 
         // Check gaps between adjacent clips
+        var maxEnd = ordered[0].TimelineEnd;
         for (int i = 0; i < ordered.Count - 1; i++)
         {
-            var currentEnd = ordered[i].TimelineEnd;
             var nextStart = ordered[i + 1].TimelineStart;
 
-            if (nextStart - currentEnd > TimeSpan.FromMilliseconds(10))
+            if (nextStart - maxEnd > TimeSpan.FromMilliseconds(10))
             {
-                gaps.Add(new TimelineGap(currentEnd, nextStart));
+                gaps.Add(new TimelineGap(maxEnd, nextStart));
+            }
+
+            if (ordered[i + 1].TimelineEnd > maxEnd)
+            {
+                maxEnd = ordered[i + 1].TimelineEnd;
             }
         }
 

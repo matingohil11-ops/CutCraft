@@ -110,12 +110,18 @@ public partial class MainWindow : Window
             }
 
             var targetPos = _pendingSeekPosition ?? Vm.ActiveVideoPosition;
+            var openedSource = _currentMediaSource;
 
             // Defer Play/Pause past the WPF compositor settling frame.
             // On Windows 10 and Windows 11 (DX12/WDDM 3), calling Play() synchronously
             // in MediaOpened can cause a black video frame or dispatcher deadlock.
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, (Action)(() =>
             {
+                if (!_mediaOpened || !string.Equals(_currentMediaSource, openedSource, StringComparison.Ordinal) || VideoPreviewElement.Source == null)
+                {
+                    return;
+                }
+
                 try
                 {
                     ApplyActiveVideoAudioAndSpeed(forceApply: true);
@@ -1002,7 +1008,7 @@ public partial class MainWindow : Window
     {
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
-            var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files != null && files.Length > 0)
             {
                 foreach (var file in files)
