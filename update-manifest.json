@@ -2,9 +2,9 @@
   "version": "1.1.20",
   "name": "CutCraft v1.1.20",
   "releaseDate": "2026-12-30T17:55:00Z",
-  "releaseNotes": "CutCraft v1.1.20:\n- Restored the editing-by-ear accessibility features that had been missing from v1.1.18 and v1.1.19: Speak Current Position (Ctrl+Shift+P and View -> Speak Current Position), quiet timeline scrubber during playback, Project Overview (Ctrl+Shift+O), silence detection and jump/trim shortcuts, and distinct stereo audio cues\n- Kept all v1.1.18 bug fixes (title cards, rotated/odd-sized/short-transition/multi-audio exports, gap detection, screen reader readouts, and stability fixes)\n- Kept the smaller download from v1.1.19 (unused media player removed)",
+  "releaseNotes": "CutCraft v1.1.20:\n- Restored the editing-by-ear accessibility features that had been missing from v1.1.18 and v1.1.19: Speak Current Position (Ctrl+Shift+P and View -> Speak Current Position), quiet timeline scrubber during playback, Project Overview (Ctrl+Shift+O), silence detection and jump/trim shortcuts, and distinct stereo audio cues\n- Kept all v1.1.18 bug fixes (title cards, rotated/odd-sized/short-transition/multi-audio exports, gap detection, screen reader readouts, and stability fixes)\n- CutCraft no longer ships a media player it never used. Nothing changes in how you use it.",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.20/CutCraft-v1.1.20-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 228803576,
-  "sha256Checksum": "A6A88EA91676E100124C92DB6F757927E2C33A98971DBC169B80C76A72877711"
+  "fileSizeBytes": 226271514,
+  "sha256Checksum": "C284900C5A2FB3B5CE1A2F19A758E43DE3A5E7D8F505A03B63E393EE85D5F7F1"
 }
