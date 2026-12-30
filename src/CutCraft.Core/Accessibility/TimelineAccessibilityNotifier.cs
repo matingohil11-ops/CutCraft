@@ -59,6 +59,17 @@ public class TimelineAccessibilityNotifier
         }
     }
 
+    public static string FormatCurrentPosition(TimeSpan position, double fps = 30.0)
+    {
+        var timecode = Timeline.TimelineEngine.FormatTimecode(position, fps);
+        return $"Position {timecode}.";
+    }
+
+    public void AnnounceCurrentPosition(TimeSpan position, double fps = 30.0)
+    {
+        Announce(FormatCurrentPosition(position, fps));
+    }
+
     public void AnnounceClipSelected(Clip clip, int clipIndex, int totalClips)
     {
         Announce($"Selected clip {clipIndex + 1} of {totalClips}: '{clip.Name}', duration {clip.TimelineDuration.TotalSeconds:F1} seconds, starts at {clip.TimelineStart:mm\\:ss}");
@@ -178,5 +189,79 @@ public class TimelineAccessibilityNotifier
     public void AnnounceBackgroundMusicStatus(BackgroundMusic? music, TimeSpan projectContentDuration)
     {
         Announce(FormatBackgroundMusicSummary(music, projectContentDuration));
+    }
+
+    public static string FormatProjectOverview(Project project, Timeline.TimelineEngine? timelineEngine = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        var engine = timelineEngine ?? new Timeline.TimelineEngine();
+        var parts = new List<string>();
+
+        int trackCount = project.Tracks.Count;
+        string trackWord = trackCount == 1 ? "track" : "tracks";
+        parts.Add($"Project '{project.Name}': {trackCount} {trackWord}.");
+
+        foreach (var track in project.Tracks.OrderBy(t => t.Order))
+        {
+            var orderedClips = track.Clips.OrderBy(c => c.TimelineStart).ToList();
+            if (orderedClips.Count == 0)
+            {
+                parts.Add($"{track.Name}: empty.");
+                continue;
+            }
+
+            var trackItems = new List<string>();
+            var gaps = engine.FindGaps(track);
+            int gapIndex = 0;
+
+            foreach (var clip in orderedClips)
+            {
+                while (gapIndex < gaps.Count && gaps[gapIndex].End <= clip.TimelineStart + TimeSpan.FromMilliseconds(10))
+                {
+                    trackItems.Add($"gap {FormatAccessibleDuration(gaps[gapIndex].Duration)}");
+                    gapIndex++;
+                }
+
+                trackItems.Add($"'{clip.Name}' {FormatAccessibleDuration(clip.TimelineDuration)}");
+            }
+
+            parts.Add($"{track.Name}: {string.Join(", ", trackItems)}.");
+        }
+
+        int markerCount = project.Markers.Count;
+        if (markerCount == 0)
+        {
+            parts.Add("No markers.");
+        }
+        else if (markerCount <= 5)
+        {
+            var markerTimes = project.Markers
+                .OrderBy(m => m.Time)
+                .Select(m => FormatAccessibleDuration(m.Time));
+            parts.Add($"{markerCount} {(markerCount == 1 ? "marker" : "markers")} at {string.Join(", ", markerTimes)}.");
+        }
+        else
+        {
+            parts.Add($"{markerCount} markers.");
+        }
+
+        int captionCount = project.Captions.Count;
+        parts.Add(captionCount == 0
+            ? "No captions."
+            : $"{captionCount} {(captionCount == 1 ? "caption" : "captions")}.");
+
+        parts.Add($"Total length {FormatAccessibleDuration(project.Duration)}.");
+
+        int masterVolPercent = (int)Math.Round(Math.Clamp(project.MasterVolume, 0.0, 1.0) * 100.0);
+        string muteSuffix = project.IsMasterMuted ? ", muted" : string.Empty;
+        parts.Add($"Master volume {masterVolPercent} percent{muteSuffix}.");
+
+        return string.Join(" ", parts);
+    }
+
+    public void AnnounceProjectOverview(Project project, Timeline.TimelineEngine? timelineEngine = null)
+    {
+        Announce(FormatProjectOverview(project, timelineEngine));
     }
 }

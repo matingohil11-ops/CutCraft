@@ -173,3 +173,97 @@ internal sealed class PercentageSliderAutomationPeer : SliderAutomationPeer, IVa
         return $"{Math.Round(value):0} percent";
     }
 }
+
+/// <summary>
+/// A Slider for the timeline scrubber that suppresses UI Automation RangeValue.Value
+/// property-changed events while playback is active so screen readers (such as NVDA)
+/// are not flooded on every timer tick. When suppression ends (pause, stop, or end of
+/// timeline), a single property-changed event is raised if the value moved so the
+/// scrubber reports its final position accurately.
+/// </summary>
+public class TimelineScrubberSlider : Slider
+{
+    private double _valueWhenSuppressionStarted;
+
+    public static readonly DependencyProperty SuppressValueAccessibilityEventsProperty =
+        DependencyProperty.Register(
+            nameof(SuppressValueAccessibilityEvents),
+            typeof(bool),
+            typeof(TimelineScrubberSlider),
+            new PropertyMetadata(false, OnSuppressValueAccessibilityEventsChanged));
+
+    public bool SuppressValueAccessibilityEvents
+    {
+        get => (bool)GetValue(SuppressValueAccessibilityEventsProperty);
+        set => SetValue(SuppressValueAccessibilityEventsProperty, value);
+    }
+
+    private static void OnSuppressValueAccessibilityEventsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not TimelineScrubberSlider slider)
+            return;
+
+        bool suppress = (bool)e.NewValue;
+        bool wasSuppressed = (bool)e.OldValue;
+
+        if (suppress && !wasSuppressed)
+        {
+            slider._valueWhenSuppressionStarted = slider.Value;
+        }
+        else if (!suppress && wasSuppressed)
+        {
+            double oldValue = slider._valueWhenSuppressionStarted;
+            double newValue = slider.Value;
+            if (Math.Abs(newValue - oldValue) > double.Epsilon &&
+                UIElementAutomationPeer.FromElement(slider) is TimelineScrubberAutomationPeer peer)
+            {
+                peer.RaiseValueChanged(oldValue, newValue);
+            }
+        }
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer()
+    {
+        return new TimelineScrubberAutomationPeer(this);
+    }
+
+    protected override void OnValueChanged(double oldValue, double newValue)
+    {
+        if (!SuppressValueAccessibilityEvents &&
+            UIElementAutomationPeer.FromElement(this) is TimelineScrubberAutomationPeer peer)
+        {
+            peer.RaiseValueChanged(oldValue, newValue);
+        }
+
+        // Always raise the WPF routed ValueChanged event so visual/code listeners keep working,
+        // without calling RangeBase.OnValueChanged (which unconditionally raises RangeValue.Value).
+        var args = new RoutedPropertyChangedEventArgs<double>(oldValue, newValue)
+        {
+            RoutedEvent = ValueChangedEvent,
+            Source = this
+        };
+        RaiseEvent(args);
+    }
+}
+
+/// <summary>
+/// AutomationPeer for <see cref="TimelineScrubberSlider"/> that skips raising
+/// RangeValuePattern.Value property-changed events while playback suppression is enabled.
+/// </summary>
+public sealed class TimelineScrubberAutomationPeer : SliderAutomationPeer
+{
+    internal event Action<double, double>? ValuePropertyChangedEventRaised;
+
+    public TimelineScrubberAutomationPeer(TimelineScrubberSlider owner) : base(owner)
+    {
+    }
+
+    public void RaiseValueChanged(double oldValue, double newValue)
+    {
+        if (((TimelineScrubberSlider)Owner).SuppressValueAccessibilityEvents)
+            return;
+
+        RaisePropertyChangedEvent(RangeValuePatternIdentifiers.ValueProperty, oldValue, newValue);
+        ValuePropertyChangedEventRaised?.Invoke(oldValue, newValue);
+    }
+}

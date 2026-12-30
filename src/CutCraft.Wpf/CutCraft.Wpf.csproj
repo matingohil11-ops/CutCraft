@@ -18,10 +18,14 @@
     <PublishReadyToRun>true</PublishReadyToRun>
 
     <!-- Version bump -->
-    <Version>1.1.19</Version>
-    <AssemblyVersion>1.1.19.0</AssemblyVersion>
-    <FileVersion>1.1.19.0</FileVersion>
+    <Version>1.1.20</Version>
+    <AssemblyVersion>1.1.20.0</AssemblyVersion>
+    <FileVersion>1.1.20.0</FileVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CutCraft.Wpf.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CutCraft.Core\CutCraft.Core.csproj" SkipGetTargetFrameworkProperties="true" />
