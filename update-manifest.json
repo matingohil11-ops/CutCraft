@@ -1,10 +1,10 @@
 {
-  "version": "1.1.17",
-  "name": "CutCraft v1.1.17 (Playback Screen Reader Fix)",
-  "releaseDate": "2026-12-24T18:35:00Z",
-  "releaseNotes": "CutCraft v1.1.17:\n- Stop screen reader chatter during video playback: replaced the timeline scrubber with TimelineScrubberSlider and a custom TimelineScrubberAutomationPeer that suppresses UI Automation RangeValue.Value property-changed events while playing while keeping visual playhead and timecode updates smooth at 50 Hz\n- Accurate final position on pause/stop/end: when playback pauses, stops, or reaches the end of the timeline, the scrubber raises a single value-changed event with the final position and reports its accurate value again\n- Position readout on demand: press Ctrl+Shift+P (or View -> Speak Current Position) at any time, including during playback, to hear the formatted timecode through TimelineAccessibilityNotifier and the status bar",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.17/CutCraft-v1.1.17-win-x64.zip",
+  "version": "1.1.18",
+  "name": "CutCraft v1.1.18 (Bug Fixes)",
+  "releaseDate": "2026-12-30T06:23:11Z",
+  "releaseNotes": "CutCraft v1.1.18:\n- Fixed animated title card exports: Slide Up (including Lower Thirds) and Slide Left title cards now export properly instead of failing mid-export\n- Fixed title card colors and transparency: custom colors, background boxes, borders, and shadows now match the preview in exported videos\n- Fixed rotated clip exports: rotating a clip 90 or 270 degrees now keeps it properly sized and square-pixel aligned to the video canvas so multi-clip exports no longer fail with mismatched dimensions or aspect ratio errors\n- Fixed odd-sized video exports: MP4 exports automatically round odd widths and heights to even dimensions so encoding succeeds\n- Fixed audio-only and silent-video exports with multiple audio clips: later audio clips and background music are no longer cut off when the first audio clip ends\n- Fixed very short transition exports: crossfades between very short clips no longer exceed the clip length\n- Fixed timeline gap detection: overlapping or nested clips no longer create fake gaps in screen reader summaries or gap closing\n- Fixed screen reader announcements: playhead readouts now include hours on timelines longer than an hour, and newly added captions announce their actual sorted caption number\n- Fixed editor stability: prevented crashes when entering invalid caption or title card times, when searching captions with empty text, when splitting or trimming ultra-slow clips, when dropping unexpected items onto the window, when switching preview media while a clip is still loading, and during shutdown after audio cues\n- Fixed media analysis reliability: prevents hangs on verbose probe output and ensures canceled analysis stops immediately instead of leaving background processes running",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.1.18/CutCraft-v1.1.18-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 227738370,
-  "sha256Checksum": "6FEEEC908D9D5E143FDE5E04BA49D19DE303ABD5309F2A6EBBB469B83DC5CDEF"
+  "fileSizeBytes": 307452950,
+  "sha256Checksum": "BBED2534D98A09189731FCABD2F9BC95A0A456A93A727CD8C3899C767D955EAC"
 }
