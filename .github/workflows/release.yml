@@ -58,13 +58,10 @@ jobs:
         $tag = $env:GITHUB_REF_NAME
         $version = $tag.TrimStart('v', 'V')
         $zipName = "CutCraft-$tag-win-x64.zip"
-        $genericZipName = "CutCraft-Windows-x64.zip"
 
         if (Test-Path -LiteralPath $zipName) { Remove-Item -LiteralPath $zipName -Force }
-        if (Test-Path -LiteralPath $genericZipName) { Remove-Item -LiteralPath $genericZipName -Force }
 
         Compress-Archive -Path publish/win-x64/* -DestinationPath $zipName -Force
-        Copy-Item -LiteralPath $zipName -Destination $genericZipName -Force
 
         $zipInfo = Get-Item -LiteralPath $zipName
         $fileSizeBytes = [long]$zipInfo.Length
@@ -124,7 +121,6 @@ jobs:
         $ErrorActionPreference = 'Stop'
         $tag = $env:GITHUB_REF_NAME
         $zipName = "CutCraft-$tag-win-x64.zip"
-        $genericZipName = "CutCraft-Windows-x64.zip"
         $releasesRepo = "matingohil11-ops/CutCraft-Releases"
         $manifestSource = Join-Path $env:RUNNER_TEMP "update-manifest.json"
         $notesSource = Join-Path $env:RUNNER_TEMP "release-notes.md"
@@ -169,11 +165,11 @@ jobs:
         gh release view $tag -R $releasesRepo *> $null
         if ($LASTEXITCODE -eq 0) {
           Write-Host "Release $tag already exists on $releasesRepo; uploading/clobbering assets..."
-          gh release upload $tag $zipName $genericZipName -R $releasesRepo --clobber
+          gh release upload $tag $zipName -R $releasesRepo --clobber
           if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets to existing release $tag" }
         } else {
           Write-Host "Creating GitHub Release $tag on $releasesRepo..."
-          gh release create $tag $zipName $genericZipName `
+          gh release create $tag $zipName `
             -R $releasesRepo `
             --target main `
             --title "CutCraft $tag" `
