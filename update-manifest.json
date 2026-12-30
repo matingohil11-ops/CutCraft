@@ -5,6 +5,9 @@
   "releaseNotes": "CutCraft v1.2.0:\n- CutCraft now ships as a single CutCraft.exe you can download and run directly — no ZIP and no unzipping needed\n- On first launch, CutCraft shows an accessible setup progress window while unpacking its built-in FFmpeg tools once into %LOCALAPPDATA%\\CutCraft\\tools\\ (with a disk-space check); later launches reuse those tools immediately\n- Updated the auto-updater to download into %LOCALAPPDATA%\\CutCraft\\updates\\, back up and replace only the CutCraft.exe file itself (never touching other files in the same folder), and relaunch the exact exe path even if renamed\n- Existing v1.1.19 and v1.1.20 installs can still update automatically through the transition ZIP containing only CutCraft.exe",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.0/CutCraft-v1.2.0-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 226271514,
-  "sha256Checksum": "C284900C5A2FB3B5CE1A2F19A758E43DE3A5E7D8F505A03B63E393EE85D5F7F1"
+  "fileSizeBytes": 222045505,
+  "sha256Checksum": "F4A5CA8284083EAC42F7B83A14A26CB6C0FE6CD70E74DD4B6431E69013C90A8C",
+  "exeDownloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.0/CutCraft.exe",
+  "exeFileSizeBytes": 228589027,
+  "exeSha256Checksum": "529365B25C7173F78BAB9FC552057D939F3B62DA551FAB2B57282C1058558916"
 }
