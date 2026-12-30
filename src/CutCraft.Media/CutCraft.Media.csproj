@@ -12,8 +12,4 @@
     <ProjectReference Include="..\CutCraft.Core\CutCraft.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="LibVLCSharp" Version="3.9.0" />
-  </ItemGroup>
-
 </Project>

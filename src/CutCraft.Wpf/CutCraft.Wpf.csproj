@@ -18,9 +18,9 @@
     <PublishReadyToRun>true</PublishReadyToRun>
 
     <!-- Version bump -->
-    <Version>1.1.18</Version>
-    <AssemblyVersion>1.1.18.0</AssemblyVersion>
-    <FileVersion>1.1.18.0</FileVersion>
+    <Version>1.1.19</Version>
+    <AssemblyVersion>1.1.19.0</AssemblyVersion>
+    <FileVersion>1.1.19.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,8 +30,6 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <PackageReference Include="LibVLCSharp.WPF" Version="3.9.0" />
-    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.21" />
   </ItemGroup>
 
 </Project>
