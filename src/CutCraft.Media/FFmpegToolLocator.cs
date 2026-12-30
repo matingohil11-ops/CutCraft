@@ -30,6 +30,27 @@ public sealed class FFmpegAvailabilityStatus
 
 public static class FFmpegToolLocator
 {
+    /// <summary>
+    /// Directory containing FFmpeg tools extracted from embedded resources at startup.
+    /// Searched before the executable directory and PATH when no explicit baseDirectory is passed.
+    /// </summary>
+    public static string? ExtractedToolsDirectory { get; set; }
+
+    public static string GetExecutableDirectory()
+    {
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(processPath))
+        {
+            var dir = Path.GetDirectoryName(processPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                return dir;
+            }
+        }
+
+        return AppDomain.CurrentDomain.BaseDirectory;
+    }
+
     internal static string FormatToolName(string toolName)
     {
         if (OperatingSystem.IsWindows())
@@ -70,10 +91,19 @@ public static class FFmpegToolLocator
             return File.Exists(configuredPath) ? configuredPath : null;
         }
 
-        var candidateDirs = new List<string>
+        var candidateDirs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(baseDirectory))
         {
-            baseDirectory ?? AppDomain.CurrentDomain.BaseDirectory
-        };
+            candidateDirs.Add(baseDirectory);
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(ExtractedToolsDirectory))
+            {
+                candidateDirs.Add(ExtractedToolsDirectory);
+            }
+            candidateDirs.Add(GetExecutableDirectory());
+        }
 
         var resolvedPathEnv = pathEnv ?? Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (var dir in resolvedPathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -168,7 +198,7 @@ public static class FFmpegToolLocator
         }
 
         var targetDir = string.IsNullOrWhiteSpace(appDirectory)
-            ? AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            ? GetExecutableDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             : appDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
         if (OperatingSystem.IsWindows())
@@ -176,7 +206,7 @@ public static class FFmpegToolLocator
             return $"CutCraft could not find {missing}.\n\n" +
                    "Without FFmpeg, video/audio/GIF export, proxy preview generation, and full media probing will not work.\n\n" +
                    "How to get FFmpeg:\n" +
-                   "1. Re-download the official CutCraft release ZIP (it bundles ffmpeg.exe and ffprobe.exe next to CutCraft.exe), or\n" +
+                   "1. Re-download the official CutCraft release executable (CutCraft.exe unpacks ffmpeg.exe and ffprobe.exe automatically on first launch), or\n" +
                    "2. Install FFmpeg via winget in PowerShell or Command Prompt:\n" +
                    "   winget install Gyan.FFmpeg\n" +
                    "3. Or download a Windows build from https://www.gyan.dev/ffmpeg/builds/ or https://github.com/BtbN/FFmpeg-Builds/releases, " +

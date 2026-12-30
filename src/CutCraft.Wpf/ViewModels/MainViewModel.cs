@@ -1657,15 +1657,15 @@ public partial class MainViewModel : ObservableObject
                 }
             });
 
-            var destinationDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "updates");
-            var updateZip = await _updateManager.DownloadUpdateAsync(_pendingUpdate, destinationDir, progress);
+            var destinationDir = UpdateManager.GetDefaultUpdatesDirectory();
+            var updatePackage = await _updateManager.DownloadUpdateAsync(_pendingUpdate, destinationDir, progress);
 
             DownloadProgressPercent = 100.0;
             DownloadProgressText = "Download complete. Applying update and restarting CutCraft...";
             Notifier.Announce("Update downloaded. Applying update and restarting CutCraft...");
 
             // Apply update passing current process PID for safe file unlocking
-            var applied = _updateManager.ApplyUpdate(updateZip, restartApp: true, Process.GetCurrentProcess().Id);
+            var applied = _updateManager.ApplyUpdate(updatePackage, restartApp: true, Process.GetCurrentProcess().Id);
             if (applied)
             {
                 // Gracefully shut down WPF app so files can be updated

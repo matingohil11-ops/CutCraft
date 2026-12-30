@@ -7,9 +7,10 @@ Thank you for helping test **CutCraft**! This guide covers first-launch SmartScr
 ## 1. Setup & Requirements
 
 - **OS:** Windows 10 version 1809 (build 17763) or later, or Windows 11 (x64).
-- **Extract the entire ZIP before running:** Right-click the downloaded `CutCraft-*.zip` and choose **Extract All...**. Do **not** launch `CutCraft.exe` from inside Windows Explorer's ZIP preview window.
-- Keep `CutCraft.exe`, `ffmpeg.exe`, `ffprobe.exe`, `FFMPEG-LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `libvlc/`, and all bundled files together in the same extracted folder.
-  - If `ffmpeg.exe` or `ffprobe.exe` is missing, CutCraft will display a startup warning with instructions on how to install FFmpeg.
+- **Single-file executable:** Download `CutCraft.exe` and run it directly — no ZIP extraction required.
+- **First launch:** CutCraft unpacks its built-in `ffmpeg.exe`, `ffprobe.exe`, `FFMPEG-LICENSE.txt`, and `THIRD-PARTY-NOTICES.txt` once into `%LocalAppData%\CutCraft\tools\<hash>\` with an accessible setup progress window. Subsequent launches reuse those files immediately.
+  - Ensure roughly 400 MB of free disk space is available under `%LocalAppData%` for first-time setup.
+  - If `ffmpeg.exe` or `ffprobe.exe` cannot be found or unpacked, CutCraft displays a startup warning with instructions on how to install FFmpeg or re-download `CutCraft.exe`.
 
 ---
 
@@ -42,7 +43,7 @@ CutCraft writes daily diagnostic logs and updater logs to:
 - **From inside CutCraft:** Open the top menu **Help** > **Open log folder**.
 - **From Windows:** Press `Win + R`, paste `%LocalAppData%\CutCraft\Logs`, and press `Enter`.
 
-> Note: When the auto-updater installs a new version, it also stores a backup of the previous version at `%LocalAppData%\CutCraft\Backup\previous` so it can restore automatically if copying new files fails.
+> Note: When the auto-updater installs a new version, it downloads into `%LocalAppData%\CutCraft\updates` and stores a backup of only the previous `CutCraft.exe` at `%LocalAppData%\CutCraft\Backup\previous` so it can restore automatically if replacing the executable fails.
 
 ---
 
@@ -62,8 +63,8 @@ When opening an issue on GitHub, please include:
 
 ## 5. Quick Tester Smoke Checklist
 
-- [ ] Launch `CutCraft.exe` cleanly (passing SmartScreen via **More info** > **Run anyway**).
-- [ ] Verify no missing-FFmpeg error appears when `ffmpeg.exe` and `ffprobe.exe` are in the app folder.
+- [ ] Launch `CutCraft.exe` directly (passing SmartScreen via **More info** > **Run anyway**).
+- [ ] On first launch, confirm the setup progress dialog unpacks `ffmpeg.exe` and `ffprobe.exe` into `%LocalAppData%\CutCraft\tools\<hash>\`, and subsequent launches skip it.
 - [ ] Click **Help** > **Open log folder** and confirm `%LocalAppData%\CutCraft\Logs` opens with today's log file.
 - [ ] Import a video/audio/image file, play/pause (`Space`), split (`S`), undo/redo (`Ctrl+Z` / `Ctrl+Y`), and export an MP4.
 - [ ] Verify keyboard navigation and screen reader announcements in the status bar and dialogs.

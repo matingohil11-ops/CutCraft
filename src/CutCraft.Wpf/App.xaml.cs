@@ -3,12 +3,14 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using CutCraft.Core.Diagnostics;
 using CutCraft.Core.Updates;
+using CutCraft.Media;
+using CutCraft.Wpf.Views;
 
 namespace CutCraft.Wpf;
 
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -41,6 +43,7 @@ public partial class App : Application
         CrashLogger.LogInfo($"WPF Rendering Tier: {renderingTier} (0=SW, 1=Partial HW, 2=Full HW)");
         CrashLogger.LogInfo($"OS Version: {osVersion}");
         CrashLogger.LogInfo($"CutCraft v{UpdateManager.CurrentVersionString} starting...");
+        CrashLogger.LogInfo($"Executable path: {UpdateManager.GetExecutablePath()}");
 
         // ── Global exception handlers ────────────────────────────────────────────
         DispatcherUnhandledException += (s, args) =>
@@ -61,5 +64,61 @@ public partial class App : Application
                 CrashLogger.LogError("AppDomain unhandled exception caught", ex);
             }
         };
+
+        // ── One-time embedded FFmpeg tool extraction ─────────────────────────────
+        var appAssembly = typeof(App).Assembly;
+        if (EmbeddedToolsExtractor.HasEmbeddedTools(appAssembly))
+        {
+            try
+            {
+                var manifest = EmbeddedToolsExtractor.ReadManifest(appAssembly);
+                var toolsRoot = EmbeddedToolsExtractor.GetDefaultToolsRootDirectory();
+                var targetDir = EmbeddedToolsExtractor.GetToolsDirectory(toolsRoot, manifest.Hash);
+
+                if (EmbeddedToolsExtractor.IsExtractedAndValid(targetDir, manifest))
+                {
+                    FFmpegToolLocator.ExtractedToolsDirectory = targetDir;
+                    CrashLogger.LogInfo($"Using cached embedded media tools at '{targetDir}'.");
+                }
+                else
+                {
+                    ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                    var setupWindow = new ToolsSetupWindow();
+                    setupWindow.Show();
+
+                    try
+                    {
+                        var progress = new Progress<ExtractionProgressReport>(report =>
+                        {
+                            setupWindow.UpdateProgress(report.Percent, report.Status);
+                        });
+
+                        targetDir = await EmbeddedToolsExtractor.ExtractAsync(appAssembly, manifest, toolsRoot, progress);
+                        FFmpegToolLocator.ExtractedToolsDirectory = targetDir;
+                        CrashLogger.LogInfo($"Extracted embedded media tools to '{targetDir}'.");
+                    }
+                    finally
+                    {
+                        setupWindow.Close();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                CrashLogger.LogError("Failed to unpack embedded media tools", ex);
+                MessageBox.Show(
+                    $"CutCraft could not unpack its built-in media tools:\n\n{ex.Message}",
+                    "CutCraft — Setup Failed",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                Shutdown(1);
+                return;
+            }
+        }
+
+        var mainWindow = new MainWindow();
+        MainWindow = mainWindow;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        mainWindow.Show();
     }
 }

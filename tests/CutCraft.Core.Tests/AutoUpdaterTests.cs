@@ -13,10 +13,10 @@ namespace CutCraft.Core.Tests;
 public class AutoUpdaterTests
 {
     [Fact]
-    public void UpdateManager_CurrentVersion_IsOnePointOnePointTwenty()
+    public void UpdateManager_CurrentVersion_IsOnePointTwoPointZero()
     {
-        Assert.Equal("1.1.20", UpdateManager.CurrentVersionString);
-        Assert.Equal(new Version(1, 1, 20), UpdateManager.CurrentVersion);
+        Assert.Equal("1.2.0", UpdateManager.CurrentVersionString);
+        Assert.Equal(new Version(1, 2, 0), UpdateManager.CurrentVersion);
     }
 
     [Fact]
@@ -89,10 +89,10 @@ public class AutoUpdaterTests
         {
             var manifest = new UpdateInfo
             {
-                Version = "1.2.0",
-                Name = "CutCraft v1.2.0 Preview",
-                ReleaseNotes = "New features in v1.2",
-                DownloadUrl = "https://github.com/matingohil11-ops/CutCraft/releases/download/v1.2.0/CutCraft-v1.2.0.zip"
+                Version = "2.0.0",
+                Name = "CutCraft v2.0.0 Preview",
+                ReleaseNotes = "New features in v2.0",
+                DownloadUrl = "https://github.com/matingohil11-ops/CutCraft/releases/download/v2.0.0/CutCraft-v2.0.0.zip"
             };
 
             await File.WriteAllTextAsync(tempFile, JsonSerializer.Serialize(manifest));
@@ -103,7 +103,7 @@ public class AutoUpdaterTests
             Assert.NotNull(checkResult);
             Assert.True(checkResult.IsSuccess);
             Assert.True(checkResult.HasUpdate);
-            Assert.Equal("1.2.0", checkResult.LatestVersion);
+            Assert.Equal("2.0.0", checkResult.LatestVersion);
             Assert.Contains("Update available", checkResult.Message, StringComparison.OrdinalIgnoreCase);
         }
         finally
@@ -254,7 +254,7 @@ public class AutoUpdaterTests
         var updater = new UpdateManager();
         var update = new UpdateInfo
         {
-            Version = "1.2.0",
+            Version = "2.0.0",
             DownloadUrl = "http://example.com/CutCraft-Update.zip" // Insecure HTTP
         };
 
@@ -281,7 +281,7 @@ public class AutoUpdaterTests
             var updater = new UpdateManager();
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = sourceFile,
                 Sha256Checksum = "0000000000000000000000000000000000000000000000000000000000000000" // Wrong checksum
             };
@@ -319,7 +319,7 @@ public class AutoUpdaterTests
             var updater = new UpdateManager();
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = sourceFile,
                 FileSizeBytes = content.Length,
                 Sha256Checksum = expectedChecksum
@@ -360,7 +360,7 @@ public class AutoUpdaterTests
             var updater = new UpdateManager();
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = sourceFile,
                 FileSizeBytes = content.Length,
                 Sha256Checksum = expectedChecksum
@@ -656,7 +656,7 @@ public class AutoUpdaterTests
 
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
                 FileSizeBytes = payload.Length,
                 Sha256Checksum = expectedSha
@@ -707,7 +707,7 @@ public class AutoUpdaterTests
 
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
                 FileSizeBytes = 4096
             };
@@ -760,7 +760,7 @@ public class AutoUpdaterTests
 
             var update = new UpdateInfo
             {
-                Version = "1.2.0",
+                Version = "2.0.0",
                 DownloadUrl = "https://example.com/CutCraft-v1.2.0-win-x64.zip",
                 FileSizeBytes = 4096
             };
@@ -871,6 +871,110 @@ public class AutoUpdaterTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(_responder(request));
+        }
+    }
+
+    [Fact]
+    public void ResolveDownloadPackage_PrefersSingleExeFieldsWhenPresentAndFallsBackToZip()
+    {
+        var manifest = new UpdateInfo
+        {
+            Version = "2.0.0",
+            DownloadUrl = "https://example.com/CutCraft-v2.0.0.zip",
+            FileSizeBytes = 123,
+            Sha256Checksum = "ZIPSHA",
+            ExeDownloadUrl = "https://example.com/CutCraft.exe",
+            ExeFileSizeBytes = 456,
+            ExeSha256Checksum = "EXESHA"
+        };
+
+        var preferred = UpdateManager.ResolveDownloadPackage(manifest);
+        Assert.True(preferred.IsSingleExe);
+        Assert.Equal("https://example.com/CutCraft.exe", preferred.Url);
+        Assert.Equal(456, preferred.FileSizeBytes);
+        Assert.Equal("EXESHA", preferred.Sha256Checksum);
+
+        var legacyOnly = new UpdateInfo
+        {
+            Version = "2.0.0",
+            DownloadUrl = "https://example.com/CutCraft-v2.0.0.zip",
+            FileSizeBytes = 123,
+            Sha256Checksum = "ZIPSHA"
+        };
+
+        var fallback = UpdateManager.ResolveDownloadPackage(legacyOnly);
+        Assert.False(fallback.IsSingleExe);
+        Assert.Equal("https://example.com/CutCraft-v2.0.0.zip", fallback.Url);
+        Assert.Equal(123, fallback.FileSizeBytes);
+        Assert.Equal("ZIPSHA", fallback.Sha256Checksum);
+    }
+
+    [Fact]
+    public void GetDefaultUpdatesDirectory_UsesCutCraftUpdatesFolder()
+    {
+        var dir = UpdateManager.GetDefaultUpdatesDirectory();
+        Assert.EndsWith("updates", dir, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("CutCraft", dir, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BuildSingleExeUpdaterScript_ReplacesOnlyTargetExeAndNeverBacksUpSiblings()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"cutcraft_single_upd_{Guid.NewGuid():N}");
+        var downloadsDir = Path.Combine(root, "Downloads");
+        var updatesDir = Path.Combine(root, "updates");
+        var backupDir = Path.Combine(root, "backup");
+        Directory.CreateDirectory(downloadsDir);
+        Directory.CreateDirectory(updatesDir);
+        Directory.CreateDirectory(backupDir);
+
+        try
+        {
+            var targetExe = Path.Combine(downloadsDir, "CutCraft-renamed.exe");
+            var siblingFile = Path.Combine(downloadsDir, "unrelated-user-file.txt");
+            var newExe = Path.Combine(updatesDir, "CutCraft.exe");
+            var backupExe = Path.Combine(backupDir, "CutCraft-renamed.exe");
+            var scriptPath = Path.Combine(root, "updater.bat");
+
+            File.WriteAllText(targetExe, "old-exe-v1");
+            File.WriteAllText(siblingFile, "do-not-touch");
+            File.WriteAllText(newExe, "new-exe-v2");
+
+            var script = UpdateManager.BuildSingleExeUpdaterScript(newExe, targetExe, 999999, restartApp: false, backupExePath: backupExe);
+            File.WriteAllText(scriptPath, script);
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c \"{scriptPath}\"",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                WorkingDirectory = root
+            };
+            psi.Environment["CUTCRAFT_UPDATER_NOPAUSE"] = "1";
+
+            using var proc = Process.Start(psi)!;
+            var stdout = proc.StandardOutput.ReadToEnd();
+            var stderr = proc.StandardError.ReadToEnd();
+            Assert.True(proc.WaitForExit(15000), "Single-exe updater script timed out.");
+            Assert.True(proc.ExitCode == 0, $"Updater failed ({proc.ExitCode}): {stdout}\n{stderr}");
+
+            Assert.Equal("new-exe-v2", File.ReadAllText(targetExe));
+            Assert.Equal("old-exe-v1", File.ReadAllText(backupExe));
+            Assert.Equal("do-not-touch", File.ReadAllText(siblingFile));
+            Assert.False(File.Exists(Path.Combine(backupDir, "unrelated-user-file.txt")));
+            Assert.False(File.Exists(newExe));
+            Assert.False(File.Exists(targetExe + ".cutcraft-old"));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
         }
     }
 

@@ -30,7 +30,7 @@ CutCraft/
 │   │   ├── Analysis/            # FFprobe asset analyzer (resolution, FPS, audio)
 │   │   ├── Export/              # FFmpeg filter graph builder & out-of-process MP4 exporter
 │   │   ├── Audio/               # NAudio waveform extractor & mixer
-│   │   └── Playback/            # Preview playback abstraction (LibVLCSharp / FFmpeg)
+│   │   └── Playback/            # Preview playback abstraction (WPF MediaElement / FFmpeg)
 │   │
 │   └── CutCraft.Wpf/            # WPF UI presentation layer (MVVM)
 │       ├── ViewModels/          # MainViewModel with CommunityToolkit.Mvvm
@@ -132,7 +132,7 @@ CutCraft/
   - **Windows 11 Fix:** Disabled `ScrubbingEnabled` on `MediaElement`; scrubbing path conflicts with Windows 11 GPU compositor causing black frames; replaced with manual position-driving for frame-accurate seeking
   - **Windows 11 Fix:** Added `RenderOptions` hints (`BitmapScalingMode=HighQuality`, `EdgeMode=Aliased`) for correct hardware-accelerated rendering on high-DPI / HDR monitors
   - **Windows 11 Fix:** Deferred `Play()` call with `Dispatcher.BeginInvoke(DispatcherPriority.Loaded)` to clear compositor race condition black-video bug on startup
-  - **Windows 10 Fix:** App is now **self-contained** - .NET 10 runtime is bundled in the release ZIP, no separate .NET 10 install needed on Windows 10
+  - **Windows 10 Fix:** App is now **self-contained single-file** - .NET 10 runtime, native WPF DLLs, and compressed FFmpeg tools are all inside one `CutCraft.exe` (FFmpeg unpacks once into `%LocalAppData%\CutCraft\tools\<hash>\` on first launch)
   - **Windows 10 Fix:** Added OS version guard - shows friendly error dialog if Windows build < 17763 (1809)
   - **Windows 10 Fix:** `RenderOptions.ProcessRenderMode = Default` set on startup to prevent WPF falling back to software renderer on Windows 10 GPU configurations
   - Added rendering tier diagnostics and detailed HRESULT logging to crash log

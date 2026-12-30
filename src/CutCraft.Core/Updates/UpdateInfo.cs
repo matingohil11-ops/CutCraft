@@ -10,6 +10,9 @@ public class UpdateInfo
     public bool Mandatory { get; set; }
     public long FileSizeBytes { get; set; }
     public string Sha256Checksum { get; set; } = "";
+    public string ExeDownloadUrl { get; set; } = "";
+    public long ExeFileSizeBytes { get; set; }
+    public string ExeSha256Checksum { get; set; } = "";
 }
 
 public class UpdateCheckResult

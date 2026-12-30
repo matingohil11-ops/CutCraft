@@ -39,10 +39,10 @@ public class UserSettings
             // Fallback to defaults if read fails
         }
 
-        // Also check local fallback in BaseDirectory if default doesn't exist
+        // Also check local fallback next to the executable if default doesn't exist
         if (customPath == null)
         {
-            var localFallback = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.json");
+            var localFallback = Path.Combine(UpdateManager.GetExecutableDirectory(), "settings.json");
             try
             {
                 if (File.Exists(localFallback))
@@ -79,10 +79,10 @@ public class UserSettings
         }
         catch
         {
-            // Fallback: attempt saving next to application
+            // Fallback: attempt saving next to executable
             try
             {
-                var localFallback = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.json");
+                var localFallback = Path.Combine(UpdateManager.GetExecutableDirectory(), "settings.json");
                 var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(localFallback, json);
             }

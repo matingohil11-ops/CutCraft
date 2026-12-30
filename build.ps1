@@ -40,15 +40,22 @@ if ($RunTests) {
 
 # 3. Publish
 if ($Publish) {
-    Write-Host "`n[3/3] Publishing Standalone Windows App..." -ForegroundColor Yellow
+    Write-Host "`n[3/3] Publishing Standalone Single-File Windows App..." -ForegroundColor Yellow
     $publishDir = Join-Path $scriptRoot "publish\win-x64"
-    & $dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c $Configuration -r win-x64 --self-contained true -o $publishDir
+    $embedDir = Join-Path $scriptRoot "src\CutCraft.Wpf\obj\bundled-tools"
     if (-not $SkipFFmpegBundle) {
         $bundleScript = Join-Path $scriptRoot "scripts\bundle-ffmpeg.ps1"
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $bundleScript -DestinationDir $publishDir
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $bundleScript -EmbedDir $embedDir -SkipPlainCopy
         if ($LASTEXITCODE -ne 0) {
             Write-Error "FFmpeg bundling failed with exit code $LASTEXITCODE"
         }
+    }
+    if (Test-Path $publishDir) {
+        Remove-Item $publishDir -Recurse -Force
+    }
+    & $dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c $Configuration -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o $publishDir
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Publish failed with exit code $LASTEXITCODE"
     }
     Write-Host "`nPublished executable ready at: $publishDir\CutCraft.exe" -ForegroundColor Green
 }

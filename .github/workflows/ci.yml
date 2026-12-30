@@ -32,13 +32,23 @@ jobs:
     - name: Run Unit Tests
       run: dotnet test CutCraft.sln -c Release --no-build --verbosity normal --collect:"XPlat Code Coverage"
 
-    - name: Publish CutCraft WPF (Self-Contained)
+    - name: Stage Embedded FFmpeg, FFprobe & License
       run: |
-        dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
+        .\scripts\bundle-ffmpeg.ps1 -EmbedDir src/CutCraft.Wpf/obj/bundled-tools -SkipPlainCopy
 
-    - name: Bundle FFmpeg, FFprobe & License
+    - name: Publish CutCraft WPF (Single-File Self-Contained)
       run: |
-        .\scripts\bundle-ffmpeg.ps1 -DestinationDir publish/win-x64
+        dotnet publish src/CutCraft.Wpf/CutCraft.Wpf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish/win-x64
+
+    - name: Verify Single-File Publish Output
+      shell: pwsh
+      run: |
+        $files = Get-ChildItem -LiteralPath publish/win-x64 -Force
+        if ($files.Count -ne 1 -or $files[0].Name -ne "CutCraft.exe") {
+          $list = ($files | Select-Object -ExpandProperty Name) -join ", "
+          throw "Expected only CutCraft.exe in publish/win-x64, found: $list"
+        }
+        Write-Host "Verified single-file output: CutCraft.exe ($([math]::Round($files[0].Length / 1MB, 2)) MB)"
 
   build-linux:
     name: Build & Test Core/Media (.NET 10 on Linux)

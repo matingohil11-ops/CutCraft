@@ -8,8 +8,8 @@ namespace CutCraft.Core.Updates;
 
 public class UpdateManager
 {
-    public const string CurrentVersionString = "1.1.20";
-    public static readonly Version CurrentVersion = new(1, 1, 20);
+    public const string CurrentVersionString = "1.2.0";
+    public static readonly Version CurrentVersion = new(1, 2, 0);
 
     public string RemoteManifestUrl { get; set; } = "https://raw.githubusercontent.com/matingohil11-ops/CutCraft-Releases/main/update-manifest.json";
     public string LocalFallbackManifestPath { get; set; } = "update-manifest.json";
@@ -104,7 +104,7 @@ public class UpdateManager
         else
         {
             // Local file path
-            var localPath = File.Exists(target) ? target : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, LocalFallbackManifestPath);
+            var localPath = File.Exists(target) ? target : Path.Combine(GetExecutableDirectory(), LocalFallbackManifestPath);
             if (File.Exists(localPath))
             {
                 try
@@ -230,8 +230,50 @@ public class UpdateManager
         return string.Compare(candidateVersion, baseVersion, StringComparison.OrdinalIgnoreCase) > 0;
     }
 
+    public static string GetExecutablePath()
+    {
+        return Environment.ProcessPath ?? string.Empty;
+    }
+
+    public static string GetExecutableDirectory()
+    {
+        var exePath = GetExecutablePath();
+        if (!string.IsNullOrWhiteSpace(exePath))
+        {
+            var dir = Path.GetDirectoryName(exePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                return dir;
+            }
+        }
+        return AppDomain.CurrentDomain.BaseDirectory;
+    }
+
+    public static string GetDefaultUpdatesDirectory()
+    {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(localAppData))
+        {
+            return Path.Combine(localAppData, "CutCraft", "updates");
+        }
+        return Path.Combine(Path.GetTempPath(), "CutCraft-updates");
+    }
+
+    public static (string Url, long FileSizeBytes, string Sha256Checksum, bool IsSingleExe) ResolveDownloadPackage(
+        UpdateInfo update,
+        bool preferSingleExe = true)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        if (preferSingleExe && !string.IsNullOrWhiteSpace(update.ExeDownloadUrl))
+        {
+            return (update.ExeDownloadUrl, update.ExeFileSizeBytes, update.ExeSha256Checksum, true);
+        }
+        return (update.DownloadUrl, update.FileSizeBytes, update.Sha256Checksum, false);
+    }
+
     /// <summary>
     /// Downloads the update package into the destination folder securely.
+    /// Prefers the single-file exe fields when present, falling back to the zip package fields.
     /// Verifies version number, enforces HTTPS, validates SHA-256 checksum,
     /// and avoids downloading again if a valid package is already cached.
     /// </summary>
@@ -247,11 +289,13 @@ public class UpdateManager
             throw new InvalidOperationException($"Cannot download or install update: Version {update.Version} is not newer than current version {CurrentVersionString}.");
         }
 
+        var (downloadUrl, expectedSizeBytes, expectedSha256, isSingleExe) = ResolveDownloadPackage(update);
+
         // 2. Validate download URL security
-        bool isLocalFile = File.Exists(update.DownloadUrl);
+        bool isLocalFile = File.Exists(downloadUrl);
         if (!isLocalFile)
         {
-            if (!Uri.TryCreate(update.DownloadUrl, UriKind.Absolute, out var downloadUri))
+            if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var downloadUri))
             {
                 throw new ArgumentException("Invalid download URL specified in update manifest.");
             }
@@ -266,36 +310,38 @@ public class UpdateManager
         Directory.CreateDirectory(destinationDir);
 
         var fileName = isLocalFile
-            ? Path.GetFileName(update.DownloadUrl)
-            : Path.GetFileName(new Uri(update.DownloadUrl).LocalPath);
+            ? Path.GetFileName(downloadUrl)
+            : Path.GetFileName(new Uri(downloadUrl).LocalPath);
 
         if (string.IsNullOrWhiteSpace(fileName))
         {
-            fileName = $"CutCraft-Update-{update.Version}.zip";
+            fileName = isSingleExe
+                ? $"CutCraft-Update-{update.Version}.exe"
+                : $"CutCraft-Update-{update.Version}.zip";
         }
 
         var targetFile = Path.Combine(destinationDir, fileName);
 
         // 3. Avoid downloading repeatedly if valid package already exists
         bool isTargetSameAsSource = isLocalFile &&
-            string.Equals(Path.GetFullPath(targetFile), Path.GetFullPath(update.DownloadUrl), StringComparison.OrdinalIgnoreCase);
+            string.Equals(Path.GetFullPath(targetFile), Path.GetFullPath(downloadUrl), StringComparison.OrdinalIgnoreCase);
 
         if (File.Exists(targetFile) && !isTargetSameAsSource)
         {
             bool isCachedValid = true;
-            if (update.FileSizeBytes > 0)
+            if (expectedSizeBytes > 0)
             {
                 var fi = new FileInfo(targetFile);
-                if (fi.Length != update.FileSizeBytes)
+                if (fi.Length != expectedSizeBytes)
                 {
                     isCachedValid = false;
                 }
             }
 
-            if (isCachedValid && !string.IsNullOrWhiteSpace(update.Sha256Checksum))
+            if (isCachedValid && !string.IsNullOrWhiteSpace(expectedSha256))
             {
                 var existingChecksum = ComputeSha256(targetFile);
-                if (!string.Equals(existingChecksum, update.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(existingChecksum, expectedSha256, StringComparison.OrdinalIgnoreCase))
                 {
                     isCachedValid = false;
                 }
@@ -320,7 +366,7 @@ public class UpdateManager
         {
             if (isLocalFile)
             {
-                File.Copy(update.DownloadUrl, tempFile, true);
+                File.Copy(downloadUrl, tempFile, true);
                 progress?.Report(1.0);
             }
             else
@@ -331,7 +377,7 @@ public class UpdateManager
                 HttpResponseMessage response;
                 try
                 {
-                    response = await _httpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, headersCts.Token);
+                    response = await _httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, headersCts.Token);
                 }
                 catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && headersCts.IsCancellationRequested)
                 {
@@ -342,7 +388,7 @@ public class UpdateManager
                 {
                     response.EnsureSuccessStatusCode();
 
-                    var totalBytes = response.Content.Headers.ContentLength ?? (update.FileSizeBytes > 0 ? update.FileSizeBytes : -1L);
+                    var totalBytes = response.Content.Headers.ContentLength ?? (expectedSizeBytes > 0 ? expectedSizeBytes : -1L);
                     await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
                     await using var fileStream = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
 
@@ -378,21 +424,21 @@ public class UpdateManager
             }
 
             // 5. Verify integrity (File size and SHA-256 Checksum)
-            if (update.FileSizeBytes > 0)
+            if (expectedSizeBytes > 0)
             {
                 var actualSize = new FileInfo(tempFile).Length;
-                if (actualSize != update.FileSizeBytes)
+                if (actualSize != expectedSizeBytes)
                 {
-                    throw new InvalidOperationException($"Download integrity error: expected {update.FileSizeBytes} bytes, received {actualSize} bytes. Installation aborted.");
+                    throw new InvalidOperationException($"Download integrity error: expected {expectedSizeBytes} bytes, received {actualSize} bytes. Installation aborted.");
                 }
             }
 
-            if (!string.IsNullOrWhiteSpace(update.Sha256Checksum))
+            if (!string.IsNullOrWhiteSpace(expectedSha256))
             {
                 var actualChecksum = ComputeSha256(tempFile);
-                if (!string.Equals(actualChecksum, update.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(actualChecksum, expectedSha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException($"Security error: Downloaded update SHA-256 checksum mismatch. Expected: {update.Sha256Checksum}, Actual: {actualChecksum}. Installation aborted.");
+                    throw new InvalidOperationException($"Security error: Downloaded update SHA-256 checksum mismatch. Expected: {expectedSha256}, Actual: {actualChecksum}. Installation aborted.");
                 }
             }
 
@@ -574,34 +620,176 @@ exit /b 1
     }
 
     /// <summary>
-    /// Launches the updater batch script to wait for the host process, replace application binaries, and restart.
+    /// Builds a self-contained updater batch script for single-file exe updates.
+    /// Backs up and replaces ONLY the target executable file (never touches sibling files in the folder),
+    /// restores the previous executable on failure, and relaunches the exact target path.
     /// </summary>
-    public bool ApplyUpdate(string updateZipPath, bool restartApp = true, int? targetPid = null)
+    public static string BuildSingleExeUpdaterScript(
+        string newExePath,
+        string targetExePath,
+        int targetPid,
+        bool restartApp = true,
+        string? backupExePath = null)
+    {
+        var exeName = Path.GetFileName(targetExePath);
+        if (string.IsNullOrWhiteSpace(exeName))
+        {
+            exeName = "CutCraft.exe";
+        }
+        var resolvedBackupExe = string.IsNullOrWhiteSpace(backupExePath)
+            ? Path.Combine(GetDefaultBackupDirectory(), exeName)
+            : backupExePath;
+        var restartFlag = restartApp ? "1" : "0";
+
+        return @$"@echo off
+setlocal enabledelayedexpansion
+title CutCraft Auto-Updater
+color 0A
+
+echo ========================================================
+echo               CutCraft Auto-Updater
+echo ========================================================
+
+set ""NEW_EXE=%~1""
+set ""TARGET_PID=%~2""
+set ""DO_RESTART=%~3""
+set ""TARGET_EXE=%~4""
+set ""BACKUP_EXE=%~5""
+
+if ""!NEW_EXE!""=="""" set ""NEW_EXE={newExePath}""
+if ""!TARGET_PID!""=="""" set ""TARGET_PID={targetPid}""
+if ""!DO_RESTART!""=="""" set ""DO_RESTART={restartFlag}""
+if ""!TARGET_EXE!""=="""" set ""TARGET_EXE={targetExePath}""
+if ""!BACKUP_EXE!""=="""" set ""BACKUP_EXE={resolvedBackupExe}""
+
+set ""LOG_DIR=%LOCALAPPDATA%\CutCraft\Logs""
+if ""%LOCALAPPDATA%""=="""" set ""LOG_DIR=%TEMP%""
+if not exist ""!LOG_DIR!"" mkdir ""!LOG_DIR!"" >nul 2>&1
+set ""UPDATER_LOG=!LOG_DIR!\updater.log""
+
+echo [1/4] Waiting for CutCraft to close...
+if not ""!TARGET_PID!""=="""" (
+    powershell -NoProfile -Command ""Wait-Process -Id !TARGET_PID! -Timeout 30 -ErrorAction SilentlyContinue""
+) else (
+    timeout /t 2 /nobreak >nul
+)
+
+if not exist ""!NEW_EXE!"" (
+    set ""FAIL_REASON=Downloaded update executable was not found at: !NEW_EXE!""
+    goto :update_failed
+)
+
+echo [2/4] Backing up previous executable...
+set ""CC_NEW_EXE=!NEW_EXE!""
+set ""CC_TARGET_EXE=!TARGET_EXE!""
+set ""CC_BACKUP_EXE=!BACKUP_EXE!""
+powershell -NoProfile -ExecutionPolicy Bypass -Command ""$ErrorActionPreference='Stop'; $newExe=$env:CC_NEW_EXE; $targetExe=$env:CC_TARGET_EXE; $backupExe=$env:CC_BACKUP_EXE; $backupDir=Split-Path -Parent $backupExe; if ($backupDir -and -not (Test-Path -LiteralPath $backupDir)) {{ New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }}; if (Test-Path -LiteralPath $targetExe) {{ $backupTmp=$backupExe + '.tmp'; if (Test-Path -LiteralPath $backupTmp) {{ Remove-Item -LiteralPath $backupTmp -Force }}; Copy-Item -LiteralPath $targetExe -Destination $backupTmp -Force -ErrorAction Stop; Move-Item -LiteralPath $backupTmp -Destination $backupExe -Force -ErrorAction Stop }}; $oldExe=$targetExe + '.cutcraft-old'; try {{ if (Test-Path -LiteralPath $oldExe) {{ Remove-Item -LiteralPath $oldExe -Force -ErrorAction Stop }}; if (Test-Path -LiteralPath $targetExe) {{ Move-Item -LiteralPath $targetExe -Destination $oldExe -Force -ErrorAction Stop }}; $targetDir=Split-Path -Parent $targetExe; if ($targetDir -and -not (Test-Path -LiteralPath $targetDir)) {{ New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }}; try {{ Move-Item -LiteralPath $newExe -Destination $targetExe -Force -ErrorAction Stop }} catch {{ Copy-Item -LiteralPath $newExe -Destination $targetExe -Force -ErrorAction Stop; Remove-Item -LiteralPath $newExe -Force -ErrorAction SilentlyContinue }}; if (Test-Path -LiteralPath $oldExe) {{ Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue }} }} catch {{ Write-Host ('[ERROR] Failed to replace executable: ' + $_.Exception.Message); $restored=$false; if (Test-Path -LiteralPath $oldExe) {{ try {{ Move-Item -LiteralPath $oldExe -Destination $targetExe -Force -ErrorAction Stop; $restored=$true }} catch {{ Write-Host ('[WARN] Could not move old exe back: ' + $_.Exception.Message) }} }}; if (-not $restored -and (Test-Path -LiteralPath $backupExe)) {{ try {{ Copy-Item -LiteralPath $backupExe -Destination $targetExe -Force -ErrorAction Stop; $restored=$true }} catch {{ Write-Host ('[WARN] Could not restore backup exe: ' + $_.Exception.Message) }} }}; if ($restored) {{ exit 2 }}; exit 3 }}""
+set ""REPLACE_EXIT=!ERRORLEVEL!""
+
+if !REPLACE_EXIT! EQU 2 (
+    set ""FAIL_REASON=Failed to replace '!TARGET_EXE!'. The previous executable has been restored from backup at '!BACKUP_EXE!'.""
+    goto :update_failed
+)
+if !REPLACE_EXIT! EQU 3 (
+    set ""FAIL_REASON=Failed to replace '!TARGET_EXE!', and automatic restore failed. A backup of the previous executable is kept at '!BACKUP_EXE!'.""
+    goto :update_failed
+)
+if !REPLACE_EXIT! NEQ 0 (
+    set ""FAIL_REASON=Failed to back up or replace '!TARGET_EXE!' (exit code !REPLACE_EXIT!).""
+    goto :update_failed
+)
+
+if exist ""!NEW_EXE!"" del ""!NEW_EXE!"" >nul 2>&1
+
+echo [3/4] Logging update result...
+if exist ""!LOG_DIR!"" (
+    (echo [%DATE% %TIME%] [SUCCESS] Replaced CutCraft executable !TARGET_EXE!. Backup kept at !BACKUP_EXE!.)>>""!UPDATER_LOG!"" 2>nul
+)
+
+echo [4/4] Relaunching CutCraft...
+if ""!DO_RESTART!""==""1"" (
+    if exist ""!TARGET_EXE!"" (
+        start """" ""!TARGET_EXE!""
+    )
+)
+echo CutCraft update complete^^!
+exit /b 0
+
+:update_failed
+color 0C
+echo.
+echo [ERROR] !FAIL_REASON!
+echo [INFO] Backup location: !BACKUP_EXE!
+echo [INFO] Updater log: !UPDATER_LOG!
+if exist ""!LOG_DIR!"" (
+    (echo [%DATE% %TIME%] [ERROR] !FAIL_REASON!)>>""!UPDATER_LOG!"" 2>nul
+)
+if ""%CUTCRAFT_UPDATER_NOPAUSE%""=="""" (
+    set ""CC_ERR_MSG=!FAIL_REASON!""
+    powershell -NoProfile -Command ""Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show($env:CC_ERR_MSG, 'CutCraft - Update Failed', 'OK', 'Error') | Out-Null""
+    pause
+)
+exit /b 1
+";
+    }
+
+    /// <summary>
+    /// Launches the updater batch script to wait for the host process, replace the executable (or zip files), and restart.
+    /// </summary>
+    public bool ApplyUpdate(string updatePackagePath, bool restartApp = true, int? targetPid = null, string? targetExePath = null)
     {
         try
         {
-            if (!File.Exists(updateZipPath))
+            if (!File.Exists(updatePackagePath))
             {
                 return false;
             }
 
-            var appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var pid = targetPid ?? Process.GetCurrentProcess().Id;
             var restartFlag = restartApp ? "1" : "0";
-            var backupDir = GetDefaultBackupDirectory();
-            // Run the updater script from Temp so extraction can safely overwrite appDir\updater.bat without self-modification issues.
             var tempScriptPath = Path.Combine(Path.GetTempPath(), $"CutCraft-updater-{pid}.bat");
-            var scriptContent = BuildUpdaterScript(updateZipPath, appDir, pid, restartApp, backupDir);
-            File.WriteAllText(tempScriptPath, scriptContent);
+            ProcessStartInfo startInfo;
 
-            var startInfo = new ProcessStartInfo
+            if (updatePackagePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
-                FileName = tempScriptPath,
-                Arguments = $"\"{updateZipPath}\" {pid} {restartFlag} \"{appDir}\" \"{backupDir}\"",
-                UseShellExecute = true,
-                CreateNoWindow = false,
-                WorkingDirectory = Path.GetTempPath()
-            };
+                var resolvedTargetExe = string.IsNullOrWhiteSpace(targetExePath)
+                    ? GetExecutablePath()
+                    : targetExePath;
+                if (string.IsNullOrWhiteSpace(resolvedTargetExe))
+                {
+                    return false;
+                }
+
+                var backupExePath = Path.Combine(GetDefaultBackupDirectory(), Path.GetFileName(resolvedTargetExe));
+                var scriptContent = BuildSingleExeUpdaterScript(updatePackagePath, resolvedTargetExe, pid, restartApp, backupExePath);
+                File.WriteAllText(tempScriptPath, scriptContent);
+
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = tempScriptPath,
+                    Arguments = $"\"{updatePackagePath}\" {pid} {restartFlag} \"{resolvedTargetExe}\" \"{backupExePath}\"",
+                    UseShellExecute = true,
+                    CreateNoWindow = false,
+                    WorkingDirectory = Path.GetTempPath()
+                };
+            }
+            else
+            {
+                var appDir = GetExecutableDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                var backupDir = GetDefaultBackupDirectory();
+                // Run the updater script from Temp so extraction can safely overwrite appDir\updater.bat without self-modification issues.
+                var scriptContent = BuildUpdaterScript(updatePackagePath, appDir, pid, restartApp, backupDir);
+                File.WriteAllText(tempScriptPath, scriptContent);
+
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = tempScriptPath,
+                    Arguments = $"\"{updatePackagePath}\" {pid} {restartFlag} \"{appDir}\" \"{backupDir}\"",
+                    UseShellExecute = true,
+                    CreateNoWindow = false,
+                    WorkingDirectory = Path.GetTempPath()
+                };
+            }
 
             Process.Start(startInfo);
             return true;

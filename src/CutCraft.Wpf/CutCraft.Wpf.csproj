@@ -12,19 +12,34 @@
     <!-- Windows 10 1809 (build 17763) minimum — required for WPF + MediaElement stability -->
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
 
-    <!-- Self-contained publish: bundles .NET 10 runtime so Windows 10 users don't need to install it -->
+    <!-- Self-contained single-file publish: bundles .NET 10 runtime and native WPF DLLs -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishReadyToRun>true</PublishReadyToRun>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+
+    <!-- Directory where scripts/bundle-ffmpeg.ps1 stages gzip-compressed embedded tools -->
+    <BundledToolsDir Condition="'$(BundledToolsDir)' == ''">$(MSBuildProjectDirectory)\obj\bundled-tools</BundledToolsDir>
 
     <!-- Version bump -->
-    <Version>1.1.20</Version>
-    <AssemblyVersion>1.1.20.0</AssemblyVersion>
-    <FileVersion>1.1.20.0</FileVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="CutCraft.Wpf.Tests" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(BundledToolsDir)\tools-manifest.json')">
+    <EmbeddedResource Include="$(BundledToolsDir)\ffmpeg.exe.gz" LogicalName="CutCraft.BundledTools.ffmpeg.exe.gz" />
+    <EmbeddedResource Include="$(BundledToolsDir)\ffprobe.exe.gz" LogicalName="CutCraft.BundledTools.ffprobe.exe.gz" />
+    <EmbeddedResource Include="$(BundledToolsDir)\FFMPEG-LICENSE.txt.gz" LogicalName="CutCraft.BundledTools.FFMPEG-LICENSE.txt.gz" />
+    <EmbeddedResource Include="$(BundledToolsDir)\THIRD-PARTY-NOTICES.txt.gz" LogicalName="CutCraft.BundledTools.THIRD-PARTY-NOTICES.txt.gz" />
+    <EmbeddedResource Include="$(BundledToolsDir)\tools-manifest.json" LogicalName="CutCraft.BundledTools.tools-manifest.json" />
   </ItemGroup>
 
   <ItemGroup>
