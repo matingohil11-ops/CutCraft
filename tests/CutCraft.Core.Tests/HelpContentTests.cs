@@ -44,6 +44,7 @@ public class HelpContentTests
     [InlineData("Alt+M")]
     [InlineData("Home")]
     [InlineData("End")]
+    [InlineData("P")]
     public void Shortcuts_IncludeCoreBindings(string keys)
     {
         Assert.Contains(HelpContent.Shortcuts, s => s.Keys == keys);

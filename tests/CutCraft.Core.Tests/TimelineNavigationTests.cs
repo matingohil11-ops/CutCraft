@@ -167,4 +167,43 @@ public class TimelineNavigationTests
         Assert.Equal(0, TimelineEngine.TimeToFrames(TimeSpan.FromSeconds(-5), 30.0));
         Assert.Equal(TimeSpan.Zero, TimelineEngine.FramesToTime(-10, 30.0));
     }
+
+    [Theory]
+    [InlineData(10.0, 30.0, 8.0, 12.0)]
+    [InlineData(0.0, 30.0, 0.0, 2.0)]
+    [InlineData(0.8, 30.0, 0.0, 2.8)]
+    [InlineData(30.0, 30.0, 28.0, 30.0)]
+    [InlineData(29.2, 30.0, 27.2, 30.0)]
+    [InlineData(0.7, 1.5, 0.0, 1.5)]
+    [InlineData(0.0, 1.5, 0.0, 1.5)]
+    [InlineData(1.5, 1.5, 0.0, 1.5)]
+    [InlineData(5.0, 0.0, 0.0, 0.0)]
+    [InlineData(-2.0, 10.0, 0.0, 2.0)]
+    [InlineData(15.0, 10.0, 8.0, 10.0)]
+    public void ComputePreviewWindow_ClampsAtBothEnds(
+        double playheadSeconds,
+        double durationSeconds,
+        double expectedStartSeconds,
+        double expectedEndSeconds)
+    {
+        var (start, end) = TimelineEngine.ComputePreviewWindow(
+            TimeSpan.FromSeconds(playheadSeconds),
+            TimeSpan.FromSeconds(durationSeconds));
+
+        Assert.Equal(expectedStartSeconds, start.TotalSeconds, precision: 6);
+        Assert.Equal(expectedEndSeconds, end.TotalSeconds, precision: 6);
+    }
+
+    [Fact]
+    public void ComputePreviewWindow_SupportsCustomPreAndPostRoll()
+    {
+        var (start, end) = TimelineEngine.ComputePreviewWindow(
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(30),
+            preRoll: TimeSpan.FromSeconds(1.5),
+            postRoll: TimeSpan.FromSeconds(3.0));
+
+        Assert.Equal(TimeSpan.FromSeconds(8.5), start);
+        Assert.Equal(TimeSpan.FromSeconds(13.0), end);
+    }
 }

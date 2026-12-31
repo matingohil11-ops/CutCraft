@@ -213,6 +213,44 @@ public class TimelineEngine
         }
     }
 
+    public static readonly TimeSpan DefaultPreviewPreRoll = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan DefaultPreviewPostRoll = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Computes the preview-around-the-cut window around <paramref name="playhead"/>,
+    /// clamping each side independently to [0, <paramref name="duration"/>].
+    /// </summary>
+    public static (TimeSpan Start, TimeSpan End) ComputePreviewWindow(
+        TimeSpan playhead,
+        TimeSpan duration,
+        TimeSpan? preRoll = null,
+        TimeSpan? postRoll = null)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            return (TimeSpan.Zero, TimeSpan.Zero);
+        }
+
+        var pre = preRoll ?? DefaultPreviewPreRoll;
+        var post = postRoll ?? DefaultPreviewPostRoll;
+        if (pre < TimeSpan.Zero) pre = TimeSpan.Zero;
+        if (post < TimeSpan.Zero) post = TimeSpan.Zero;
+
+        var clampedPlayhead = playhead < TimeSpan.Zero
+            ? TimeSpan.Zero
+            : playhead > duration
+                ? duration
+                : playhead;
+
+        var start = clampedPlayhead - pre;
+        if (start < TimeSpan.Zero) start = TimeSpan.Zero;
+
+        var end = clampedPlayhead + post;
+        if (end > duration) end = duration;
+
+        return (start, end);
+    }
+
     public static string FormatTimecode(TimeSpan time, double fps = 30.0)
     {
         if (time < TimeSpan.Zero) time = TimeSpan.Zero;

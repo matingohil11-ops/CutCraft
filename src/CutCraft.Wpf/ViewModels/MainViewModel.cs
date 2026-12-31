@@ -45,6 +45,12 @@ public partial class MainViewModel : ObservableObject
     private readonly DispatcherTimer _playbackTimer;
     private readonly Stopwatch _playbackStopwatch = new();
     private TimeSpan _playbackStartTime = TimeSpan.Zero;
+    private TimeSpan _cutPreviewStart = TimeSpan.Zero;
+    private TimeSpan _cutPreviewEnd = TimeSpan.Zero;
+    private TimeSpan _cutPreviewPosition = TimeSpan.Zero;
+
+    public bool IsPreviewingAroundCut { get; private set; }
+    public TimeSpan EffectivePreviewPosition => IsPreviewingAroundCut ? _cutPreviewPosition : PlayheadPosition;
 
     [ObservableProperty]
     private Project _currentProject = Project.CreateDefault("My First Video");
@@ -685,11 +691,28 @@ public partial class MainViewModel : ObservableObject
 
     internal void PlaybackTimer_Tick(object? sender, EventArgs e)
     {
+        TickPlaybackAt(_playbackStopwatch.Elapsed);
+    }
+
+    internal void TickPlaybackAt(TimeSpan elapsed)
+    {
         if (!IsPlaying) return;
 
-        var elapsed = _playbackStopwatch.Elapsed;
         var scaledElapsed = TimeSpan.FromSeconds(elapsed.TotalSeconds * PlaybackSpeed);
         var newPosition = _playbackStartTime + scaledElapsed;
+
+        if (IsPreviewingAroundCut)
+        {
+            if (newPosition >= _cutPreviewEnd)
+            {
+                StopPreviewAroundCut();
+                return;
+            }
+
+            _cutPreviewPosition = newPosition;
+            UpdatePlaybackState(true);
+            return;
+        }
 
         if (CurrentProject.Duration > TimeSpan.Zero && newPosition >= CurrentProject.Duration)
         {
@@ -706,6 +729,74 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(PlayheadSeconds));
 
         UpdatePlaybackState(true);
+    }
+
+    [RelayCommand]
+    public void TogglePreviewAroundCut()
+    {
+        if (IsPreviewingAroundCut)
+        {
+            StopPreviewAroundCut();
+        }
+        else
+        {
+            StartPreviewAroundCut();
+        }
+    }
+
+    public void StartPreviewAroundCut()
+    {
+        if (CurrentProject.Duration <= TimeSpan.Zero)
+        {
+            Notifier.Announce("Timeline is empty. Nothing to preview.");
+            return;
+        }
+
+        var (start, end) = TimelineEngine.ComputePreviewWindow(PlayheadPosition, CurrentProject.Duration);
+        if (end <= start)
+        {
+            Notifier.Announce("Timeline is empty. Nothing to preview.");
+            return;
+        }
+
+        if (IsPlaying && !IsPreviewingAroundCut)
+        {
+            _playbackStopwatch.Stop();
+            _playbackTimer.Stop();
+            IsPlaying = false;
+        }
+
+        _cutPreviewStart = start;
+        _cutPreviewEnd = end;
+        _cutPreviewPosition = start;
+        IsPreviewingAroundCut = true;
+
+        IsPlaying = true;
+        PlayPauseButtonText = "⏸ Pause";
+        PlayPauseAccessibleName = "Pause (Space)";
+        _playbackStartTime = start;
+        _playbackStopwatch.Restart();
+        _playbackTimer.Start();
+
+        UpdatePlaybackState(true);
+        CrashLogger.LogInfo($"[PreviewCut] Playing window {start:hh\\:mm\\:ss\\.ff} to {end:hh\\:mm\\:ss\\.ff} (Playhead pinned at {PlayheadPosition:hh\\:mm\\:ss\\.ff})");
+        Notifier.Announce($"Playing preview from {TimelineEngine.FormatTimecode(start, CurrentProject.FrameRate)} to {TimelineEngine.FormatTimecode(end, CurrentProject.FrameRate)}.");
+    }
+
+    public void StopPreviewAroundCut()
+    {
+        if (!IsPreviewingAroundCut) return;
+
+        IsPreviewingAroundCut = false;
+        IsPlaying = false;
+        PlayPauseButtonText = "▶ Play";
+        PlayPauseAccessibleName = "Play (Space)";
+        _playbackStopwatch.Stop();
+        _playbackTimer.Stop();
+
+        UpdatePlaybackState(false);
+        CrashLogger.LogInfo($"[PreviewCut] Stopped (Playhead remains at {PlayheadPosition:hh\\:mm\\:ss\\.ff})");
+        Notifier.Announce("Preview stopped.");
     }
 
     [RelayCommand]
@@ -742,6 +833,11 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        if (IsPreviewingAroundCut)
+        {
+            IsPreviewingAroundCut = false;
+        }
+
         if (PlayheadPosition >= CurrentProject.Duration)
         {
             PlayheadPosition = TimeSpan.Zero;
@@ -762,6 +858,12 @@ public partial class MainViewModel : ObservableObject
 
     public void PausePlayback()
     {
+        if (IsPreviewingAroundCut)
+        {
+            StopPreviewAroundCut();
+            return;
+        }
+
         IsPlaying = false;
         PlayPauseButtonText = "▶ Play";
         PlayPauseAccessibleName = "Play (Space)";
@@ -775,17 +877,19 @@ public partial class MainViewModel : ObservableObject
 
     public void UpdatePlaybackState(bool isPlaying)
     {
-        // Find active video clip at playhead position across unmuted video tracks
+        var previewPos = EffectivePreviewPosition;
+
+        // Find active video clip at preview position across unmuted video tracks
         var videoClip = CurrentProject.Tracks
             .Where(t => t.Type == TrackType.Video && !t.IsMuted)
             .SelectMany(t => t.Clips)
-            .FirstOrDefault(c => PlayheadPosition >= c.TimelineStart && PlayheadPosition < c.TimelineEnd);
+            .FirstOrDefault(c => previewPos >= c.TimelineStart && previewPos < c.TimelineEnd);
 
-        // Find active audio clip at playhead position across unmuted audio tracks
+        // Find active audio clip at preview position across unmuted audio tracks
         var audioTrackAndClip = CurrentProject.Tracks
             .Where(t => t.Type == TrackType.Audio && !t.IsMuted)
             .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
-            .FirstOrDefault(x => PlayheadPosition >= x.Clip.TimelineStart && PlayheadPosition < x.Clip.TimelineEnd);
+            .FirstOrDefault(x => previewPos >= x.Clip.TimelineStart && previewPos < x.Clip.TimelineEnd);
 
         var audioClip = audioTrackAndClip.Clip;
         var audioTrack = audioTrackAndClip.Track;
@@ -794,7 +898,7 @@ public partial class MainViewModel : ObservableObject
         {
             HasActiveVideo = true;
             ActiveVideoPath = _proxyService.GetActiveAssetPath(new MediaAsset { FilePath = videoClip.AssetPath, Id = videoClip.AssetId, Type = videoClip.Type });
-            var relativeSec = (PlayheadPosition - videoClip.TimelineStart).TotalSeconds * videoClip.Speed;
+            var relativeSec = (previewPos - videoClip.TimelineStart).TotalSeconds * videoClip.Speed;
             ActiveVideoPosition = videoClip.InPoint + TimeSpan.FromSeconds(relativeSec);
             ActiveVideoSpeed = Math.Clamp(videoClip.Speed * PlaybackSpeed, 0.1, 8.0);
         }
@@ -809,8 +913,8 @@ public partial class MainViewModel : ObservableObject
                 PreviewOverlayMessage = $"Audio Track Active: {audioClip.Name}";
             }
             else if (CurrentProject.BackgroundMusic != null &&
-                     PlayheadPosition >= CurrentProject.BackgroundMusic.TimelineStart &&
-                     PlayheadPosition < TimelineEngine.GetEffectiveBackgroundMusicEnd(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration))
+                     previewPos >= CurrentProject.BackgroundMusic.TimelineStart &&
+                     previewPos < TimelineEngine.GetEffectiveBackgroundMusicEnd(CurrentProject.BackgroundMusic, CurrentProject.ContentDuration))
             {
                 PreviewOverlayMessage = $"Background Music Active: {CurrentProject.BackgroundMusic.Name}";
             }
@@ -825,11 +929,11 @@ public partial class MainViewModel : ObservableObject
         if (audioClip != null && !string.IsNullOrEmpty(audioClip.AssetPath))
         {
             ActiveAudioPath = audioClip.AssetPath;
-            var relAudioSec = (PlayheadPosition - audioClip.TimelineStart).TotalSeconds * audioClip.Speed;
+            var relAudioSec = (previewPos - audioClip.TimelineStart).TotalSeconds * audioClip.Speed;
             ActiveAudioPosition = audioClip.InPoint + TimeSpan.FromSeconds(relAudioSec);
             ActiveAudioSpeed = Math.Clamp(audioClip.Speed * PlaybackSpeed, 0.1, 8.0);
             var (effectiveVol, effectiveMuted) = TimelineEngine.ComputePreviewAudio(
-                audioClip, audioTrack, CurrentProject.MasterVolume, IsMasterMuted, PlayheadPosition);
+                audioClip, audioTrack, CurrentProject.MasterVolume, IsMasterMuted, previewPos);
             ActiveAudioIsMuted = effectiveMuted;
             ActiveAudioVolume = effectiveVol;
         }
@@ -847,14 +951,14 @@ public partial class MainViewModel : ObservableObject
         if (bgMusic != null && !string.IsNullOrEmpty(bgMusic.AssetPath))
         {
             var effectiveEnd = TimelineEngine.GetEffectiveBackgroundMusicEnd(bgMusic, CurrentProject.ContentDuration);
-            if (PlayheadPosition >= bgMusic.TimelineStart && PlayheadPosition < effectiveEnd)
+            if (previewPos >= bgMusic.TimelineStart && previewPos < effectiveEnd)
             {
                 ActiveBackgroundMusicPath = bgMusic.AssetPath;
-                var relBgSec = (PlayheadPosition - bgMusic.TimelineStart).TotalSeconds;
+                var relBgSec = (previewPos - bgMusic.TimelineStart).TotalSeconds;
                 ActiveBackgroundMusicPosition = bgMusic.InPoint + TimeSpan.FromSeconds(relBgSec);
                 ActiveBackgroundMusicSpeed = Math.Clamp(PlaybackSpeed, 0.1, 8.0);
                 var (bgVol, bgMuted) = TimelineEngine.ComputeBackgroundMusicPreviewAudio(
-                    bgMusic, CurrentProject.ContentDuration, CurrentProject.MasterVolume, IsMasterMuted, PlayheadPosition);
+                    bgMusic, CurrentProject.ContentDuration, CurrentProject.MasterVolume, IsMasterMuted, previewPos);
                 ActiveBackgroundMusicIsMuted = bgMuted;
                 ActiveBackgroundMusicVolume = bgVol;
             }
@@ -878,7 +982,7 @@ public partial class MainViewModel : ObservableObject
 
         // Active subtitle caption
         var activeCap = CurrentProject.Captions
-            .FirstOrDefault(c => PlayheadPosition >= c.StartTime && PlayheadPosition <= c.EndTime);
+            .FirstOrDefault(c => previewPos >= c.StartTime && previewPos <= c.EndTime);
         if (activeCap != null && !string.IsNullOrWhiteSpace(activeCap.Text))
         {
             ActiveCaptionText = !string.IsNullOrWhiteSpace(activeCap.Speaker)
@@ -897,7 +1001,7 @@ public partial class MainViewModel : ObservableObject
 
         // Active animated text overlay / title card
         var activeOv = CurrentProject.Overlays
-            .FirstOrDefault(o => PlayheadPosition >= o.StartTime && PlayheadPosition <= o.EndTime);
+            .FirstOrDefault(o => previewPos >= o.StartTime && previewPos <= o.EndTime);
         if (activeOv != null && !string.IsNullOrWhiteSpace(activeOv.Text))
         {
             ActiveOverlay = activeOv;
@@ -942,8 +1046,8 @@ public partial class MainViewModel : ObservableObject
                         : VerticalAlignment.Center;
             }
 
-            double progress = (PlayheadPosition - activeOv.StartTime).TotalSeconds;
-            double remaining = (activeOv.EndTime - PlayheadPosition).TotalSeconds;
+            double progress = (previewPos - activeOv.StartTime).TotalSeconds;
+            double remaining = (activeOv.EndTime - previewPos).TotalSeconds;
             double aDur = Math.Max(0.1, Math.Min(activeOv.AnimationDuration, activeOv.Duration.TotalSeconds / 2));
 
             switch (activeOv.Animation)
@@ -3279,6 +3383,11 @@ public partial class MainViewModel : ObservableObject
 
     public void SeekTo(TimeSpan targetTime, bool allowSnap = true)
     {
+        if (IsPreviewingAroundCut)
+        {
+            StopPreviewAroundCut();
+        }
+
         var previous = PlayheadPosition;
         var hitBoundary = false;
         var clamped = targetTime;

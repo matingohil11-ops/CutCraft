@@ -147,6 +147,7 @@ CutCraft/
 | `F11` | Toggle Full Screen Mode | "Full screen mode enabled/disabled" |
 | `Escape` | Exit Full Screen / Dismiss Overlay | "Full screen mode disabled" |
 | `Space` | Play / Pause Preview | Announces playback state |
+| `P` | Preview Around Cut / Playhead (2s before & after) | "Playing preview from {start} to {end}." / "Preview stopped." |
 | `S` | Split Clip at Playhead | "Split clip {name} into two parts" + Cut Audio Cue |
 | `I` | Set Clip In-Point | "Trimmed Start of {name} to {time}" + Cut Audio Cue |
 | `O` | Set Clip Out-Point | "Trimmed End of {name} to {time}" + Cut Audio Cue |

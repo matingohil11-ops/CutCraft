@@ -463,17 +463,18 @@ public partial class MainWindow : Window
 
     private (double Volume, bool IsMuted) ComputeActiveVideoAudio()
     {
+        var previewPos = Vm.EffectivePreviewPosition;
         var activeTrackAndClip = Vm.CurrentProject.Tracks
             .Where(t => t.Type == TrackType.Video && !t.IsMuted)
             .SelectMany(t => t.Clips.Select(c => (Track: t, Clip: c)))
-            .FirstOrDefault(x => Vm.PlayheadPosition >= x.Clip.TimelineStart && Vm.PlayheadPosition < x.Clip.TimelineEnd);
+            .FirstOrDefault(x => previewPos >= x.Clip.TimelineStart && previewPos < x.Clip.TimelineEnd);
 
         return TimelineEngine.ComputePreviewAudio(
             activeTrackAndClip.Clip,
             activeTrackAndClip.Track,
             Vm.CurrentProject.MasterVolume,
             Vm.IsMasterMuted,
-            Vm.PlayheadPosition);
+            previewPos);
     }
 
     private void ApplyActiveVideoAudioAndSpeed(bool forceApply = false)
@@ -1343,6 +1344,11 @@ public partial class MainWindow : Window
 
             case Key.K when Keyboard.Modifiers == ModifierKeys.None:
                 Vm.TogglePlayPause();
+                e.Handled = true;
+                return;
+
+            case Key.P when Keyboard.Modifiers == ModifierKeys.None:
+                Vm.TogglePreviewAroundCut();
                 e.Handled = true;
                 return;
 
