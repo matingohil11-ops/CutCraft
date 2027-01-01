@@ -5,9 +5,9 @@
   "releaseNotes": "CutCraft v1.2.1:\n- Press P to hear two seconds either side of the playhead without moving it.\n- Press P again to stop early, and it stops automatically when the preview finishes.\n- At the start and end of the timeline, the preview clamps to the available timeline.",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.1/CutCraft-v1.2.1-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 0,
-  "sha256Checksum": "",
+  "fileSizeBytes": 222043181,
+  "sha256Checksum": "AB2BE8E7E681CC1528ADE3D43A0F770B24B0BDED5CBF10236CAA92EFAD1742A1",
   "exeDownloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.1/CutCraft.exe",
-  "exeFileSizeBytes": 0,
-  "exeSha256Checksum": ""
+  "exeFileSizeBytes": 228584238,
+  "exeSha256Checksum": "9F98C3902E4CBD7825C93EA0ECFD284D4C9BAFF6459CAD1138893B9E8739C43F"
 }
