@@ -1,0 +1,93 @@
+name: Build Installer
+
+# Runs after the release workflow finishes, downloads the exe it published,
+# and attaches a Setup.exe to the same release. Can also be run by hand for
+# any existing tag (Actions -> Build Installer -> Run workflow).
+
+on:
+  workflow_run:
+    workflows: ["Release to CutCraft-Releases"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag, e.g. v1.2.1'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Build & attach Setup.exe
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout (default branch, for the installer script)
+      uses: actions/checkout@v4
+
+    - name: Resolve release tag
+      id: tag
+      shell: pwsh
+      run: |
+        if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+          $tag = '${{ github.event.inputs.tag }}'
+        } else {
+          $tag = '${{ github.event.workflow_run.head_branch }}'
+        }
+        if ([string]::IsNullOrWhiteSpace($tag)) { throw 'Could not determine the release tag.' }
+        $version = $tag.TrimStart('v','V')
+        Write-Host "Tag: $tag / version: $version"
+        "tag=$tag" >> $env:GITHUB_OUTPUT
+        "version=$version" >> $env:GITHUB_OUTPUT
+
+    - name: Download the published exe
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN || secrets.RELEASES_REPO }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        New-Item -ItemType Directory -Path assets -Force | Out-Null
+        gh release download "${{ steps.tag.outputs.tag }}" `
+          -R matingohil11-ops/CutCraft-Releases `
+          -p CutCraft.exe `
+          -D assets `
+          --clobber
+        if (-not (Test-Path -LiteralPath 'assets\CutCraft.exe')) { throw 'CutCraft.exe was not downloaded.' }
+        Get-Item -LiteralPath 'assets\CutCraft.exe' | Select-Object Name, Length
+
+    - name: Install Inno Setup
+      shell: pwsh
+      run: |
+        choco install innosetup --no-progress -y
+        $iscc = @(
+          "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+          "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+        ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if (-not $iscc) { throw 'ISCC.exe not found after installing Inno Setup.' }
+        Write-Host "Using $iscc"
+        "ISCC=$iscc" >> $env:GITHUB_ENV
+
+    - name: Compile installer
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $exe = (Resolve-Path 'assets\CutCraft.exe').Path
+        & $env:ISCC "/DAppVersion=${{ steps.tag.outputs.version }}" "/DSourceExe=$exe" "installer\CutCraft.iss"
+        if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+        $setup = "installer\dist\CutCraft-${{ steps.tag.outputs.version }}-Setup.exe"
+        if (-not (Test-Path -LiteralPath $setup)) { throw "Installer was not produced at $setup" }
+        Get-Item -LiteralPath $setup | Select-Object Name, Length
+
+    - name: Attach Setup.exe to the release
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN || secrets.RELEASES_REPO }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $setup = "installer\dist\CutCraft-${{ steps.tag.outputs.version }}-Setup.exe"
+        gh release upload "${{ steps.tag.outputs.tag }}" $setup `
+          -R matingohil11-ops/CutCraft-Releases `
+          --clobber
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to upload the installer to the release.' }
