@@ -12,6 +12,23 @@ Designed from the ground up to be 100% operable with screen readers (NVDA/JAWS) 
 
 ---
 
+## Download and install
+
+Grab the latest release from [CutCraft-Releases](https://github.com/matingohil11-ops/CutCraft-Releases/releases/latest).
+
+- **Installer (recommended):** `CutCraft-<version>-Setup.exe`. Run it and CutCraft installs for your user with a Start Menu shortcut and an entry in Installed apps. No admin rights needed. The file is not code-signed yet, so Windows SmartScreen warns you the first time: choose **More info**, then **Run anyway**.
+- **Portable:** `CutCraft.exe` runs straight from wherever you save it, with nothing to install.
+
+Either way CutCraft updates itself in place. Your projects, settings and autosaves live in your AppData folder, so they survive both updates and uninstalls.
+
+To install without any wizard, run:
+
+```
+CutCraft-<version>-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+---
+
 ## Architecture & Project Structure
 
 ```
