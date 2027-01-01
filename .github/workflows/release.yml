@@ -6,7 +6,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   release:
@@ -212,4 +212,75 @@ jobs:
           finally {
             Pop-Location
           }
+        }
+
+    - name: Sync update-manifest.json to CutCraft main
+      shell: pwsh
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = $env:GITHUB_REF_NAME
+        $sourceRepo = $env:GITHUB_REPOSITORY
+        $manifestSource = Join-Path $env:RUNNER_TEMP "update-manifest.json"
+        $workDir = Join-Path $env:RUNNER_TEMP "cutcraft-source-repo"
+
+        if (-not (Test-Path -LiteralPath $manifestSource)) {
+          throw "Generated update-manifest.json not found at $manifestSource"
+        }
+
+        if (Test-Path -LiteralPath $workDir) {
+          Remove-Item -LiteralPath $workDir -Recurse -Force
+        }
+
+        $basicAuth = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes("x-access-token:$($env:GITHUB_TOKEN)"))
+        $authHeader = "http.https://github.com/.extraheader=AUTHORIZATION: basic $basicAuth"
+
+        git -c core.autocrlf=false -c $authHeader clone --branch main --single-branch "https://github.com/$sourceRepo.git" $workDir
+        if ($LASTEXITCODE -ne 0) { throw "Failed to clone $sourceRepo (main)" }
+
+        Push-Location $workDir
+        try {
+          git config core.autocrlf false
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          $destManifest = Join-Path $workDir "update-manifest.json"
+          $sourceBytes = [System.IO.File]::ReadAllBytes($manifestSource)
+          $isIdentical = $false
+          if (Test-Path -LiteralPath $destManifest) {
+            $destBytes = [System.IO.File]::ReadAllBytes($destManifest)
+            if ($sourceBytes.Length -eq $destBytes.Length) {
+              $isIdentical = $true
+              for ($i = 0; $i -lt $sourceBytes.Length; $i++) {
+                if ($sourceBytes[$i] -ne $destBytes[$i]) {
+                  $isIdentical = $false
+                  break
+                }
+              }
+            }
+          }
+
+          if ($isIdentical) {
+            Write-Host "update-manifest.json in $sourceRepo (main) is already identical; nothing to commit."
+          } else {
+            Copy-Item -LiteralPath $manifestSource -Destination $destManifest -Force
+            git add update-manifest.json
+            if ($LASTEXITCODE -ne 0) { throw "Failed to stage update-manifest.json" }
+            git diff --cached --quiet
+            $diffExit = $LASTEXITCODE
+            if ($diffExit -eq 0) {
+              Write-Host "update-manifest.json in $sourceRepo (main) is already identical; nothing to commit."
+            } elseif ($diffExit -eq 1) {
+              git commit -m "chore(release): sync update-manifest.json with CutCraft-Releases $tag"
+              if ($LASTEXITCODE -ne 0) { throw "Failed to commit update-manifest.json" }
+              git -c $authHeader push origin main
+              if ($LASTEXITCODE -ne 0) { throw "Failed to push update-manifest.json to $sourceRepo main" }
+            } else {
+              throw "git diff --cached --quiet failed with exit code $diffExit"
+            }
+          }
+        }
+        finally {
+          Pop-Location
         }
