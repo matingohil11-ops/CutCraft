@@ -1,13 +1,13 @@
 {
-  "version": "1.2.1",
-  "name": "CutCraft v1.2.1",
+  "version": "1.2.2",
+  "name": "CutCraft v1.2.2",
   "releaseDate": "2026-12-31T16:28:00Z",
-  "releaseNotes": "CutCraft v1.2.1:\n- Press P to hear two seconds either side of the playhead without moving it.\n- Press P again to stop early, and it stops automatically when the preview finishes.\n- At the start and end of the timeline, the preview clamps to the available timeline.",
-  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.1/CutCraft-v1.2.1-win-x64.zip",
+  "releaseNotes": "CutCraft v1.2.2:\n- The preview-around-cut window is adjustable now. Shift+P makes it longer, Ctrl+P shorter, from 1 to 10 seconds either side, and it stays where you leave it.\n- There is a proper Windows installer now. Run CutCraft-1.2.2-Setup.exe and it installs for your user, with a Start Menu shortcut and an entry in Installed apps, no admin prompt.\n- CutCraft has an icon.\n- The standalone CutCraft.exe is still there if you would rather not install anything.",
+  "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.2/CutCraft-v1.2.2-win-x64.zip",
   "mandatory": false,
   "fileSizeBytes": 222043181,
   "sha256Checksum": "AB2BE8E7E681CC1528ADE3D43A0F770B24B0BDED5CBF10236CAA92EFAD1742A1",
-  "exeDownloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.1/CutCraft.exe",
+  "exeDownloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.2/CutCraft.exe",
   "exeFileSizeBytes": 228584238,
   "exeSha256Checksum": "9F98C3902E4CBD7825C93EA0ECFD284D4C9BAFF6459CAD1138893B9E8739C43F"
 }
