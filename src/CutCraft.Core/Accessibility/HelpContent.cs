@@ -82,6 +82,8 @@ public static class HelpContent
         new HelpShortcut("Escape", "Close window or overlay / exit full screen"),
         new HelpShortcut("Space or K", "Play or pause the preview"),
         new HelpShortcut("P", "Preview around the cut or playhead (2s before and after; press P again to stop)"),
+        new HelpShortcut("Shift+P", "Increase preview-around-cut window by 1 second (up to 10s either side)"),
+        new HelpShortcut("Ctrl+P", "Decrease preview-around-cut window by 1 second (down to 1s either side)"),
         new HelpShortcut("J", "Step one frame backward"),
         new HelpShortcut("L", "Step one frame forward"),
         new HelpShortcut("Left / Right", "Step one frame backward or forward"),

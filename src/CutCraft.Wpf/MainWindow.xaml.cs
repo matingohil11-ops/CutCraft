@@ -1236,6 +1236,10 @@ public partial class MainWindow : Window
                     Vm.RotateSelectedClip();
                     e.Handled = true;
                     return;
+                case Key.P:
+                    Vm.DecreasePreviewAroundCutSeconds();
+                    e.Handled = true;
+                    return;
                 case Key.Space:
                     Vm.TogglePlayPause();
                     e.Handled = true;
@@ -1349,6 +1353,11 @@ public partial class MainWindow : Window
 
             case Key.P when Keyboard.Modifiers == ModifierKeys.None:
                 Vm.TogglePreviewAroundCut();
+                e.Handled = true;
+                return;
+
+            case Key.P when Keyboard.Modifiers == ModifierKeys.Shift:
+                Vm.IncreasePreviewAroundCutSeconds();
                 e.Handled = true;
                 return;
 

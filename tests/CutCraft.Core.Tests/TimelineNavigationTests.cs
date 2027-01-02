@@ -206,4 +206,29 @@ public class TimelineNavigationTests
         Assert.Equal(TimeSpan.FromSeconds(8.5), start);
         Assert.Equal(TimeSpan.FromSeconds(13.0), end);
     }
+
+    [Theory]
+    [InlineData(10.0, 30.0, 5.0, 5.0, 5.0, 15.0)]
+    [InlineData(2.0, 30.0, 5.0, 5.0, 0.0, 7.0)]
+    [InlineData(28.0, 30.0, 5.0, 5.0, 23.0, 30.0)]
+    [InlineData(3.0, 8.0, 10.0, 10.0, 0.0, 8.0)]
+    [InlineData(0.0, 30.0, 3.0, 4.0, 0.0, 4.0)]
+    [InlineData(30.0, 30.0, 4.0, 3.0, 26.0, 30.0)]
+    public void ComputePreviewWindow_CustomPreAndPostRoll_ClampsAtStartAndEnd(
+        double playheadSeconds,
+        double durationSeconds,
+        double preRollSeconds,
+        double postRollSeconds,
+        double expectedStartSeconds,
+        double expectedEndSeconds)
+    {
+        var (start, end) = TimelineEngine.ComputePreviewWindow(
+            TimeSpan.FromSeconds(playheadSeconds),
+            TimeSpan.FromSeconds(durationSeconds),
+            preRoll: TimeSpan.FromSeconds(preRollSeconds),
+            postRoll: TimeSpan.FromSeconds(postRollSeconds));
+
+        Assert.Equal(expectedStartSeconds, start.TotalSeconds, precision: 6);
+        Assert.Equal(expectedEndSeconds, end.TotalSeconds, precision: 6);
+    }
 }

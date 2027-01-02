@@ -230,6 +230,55 @@ public class AutoUpdaterTests
         }
     }
 
+    [Theory]
+    [InlineData(-5.0, 1.0)]
+    [InlineData(0.0, 1.0)]
+    [InlineData(0.5, 1.0)]
+    [InlineData(1.0, 1.0)]
+    [InlineData(2.0, 2.0)]
+    [InlineData(6.5, 6.5)]
+    [InlineData(10.0, 10.0)]
+    [InlineData(15.0, 10.0)]
+    [InlineData(double.NegativeInfinity, 1.0)]
+    [InlineData(double.PositiveInfinity, 10.0)]
+    [InlineData(double.NaN, 2.0)]
+    public void UserSettings_PreviewAroundCutSeconds_ClampsToOneToTen(double input, double expected)
+    {
+        var settings = new UserSettings { PreviewAroundCutSeconds = input };
+        Assert.Equal(expected, settings.PreviewAroundCutSeconds);
+        Assert.Equal(expected, UserSettings.ClampPreviewAroundCutSeconds(input));
+    }
+
+    [Fact]
+    public void UserSettings_PreviewAroundCutSeconds_DefaultsToTwo_Persists_AndClampsOnLoad()
+    {
+        var tempFile = Path.GetTempFileName();
+        try
+        {
+            var settings = new UserSettings();
+            Assert.Equal(2.0, settings.PreviewAroundCutSeconds);
+
+            settings.PreviewAroundCutSeconds = 5;
+            settings.Save(tempFile);
+
+            var loaded = UserSettings.Load(tempFile);
+            Assert.Equal(5.0, loaded.PreviewAroundCutSeconds);
+
+            File.WriteAllText(tempFile, """{"PreviewAroundCutSeconds": 25}""");
+            Assert.Equal(10.0, UserSettings.Load(tempFile).PreviewAroundCutSeconds);
+
+            File.WriteAllText(tempFile, """{"PreviewAroundCutSeconds": 0.2}""");
+            Assert.Equal(1.0, UserSettings.Load(tempFile).PreviewAroundCutSeconds);
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
+        }
+    }
+
     [Fact]
     public async Task DownloadUpdateAsync_ValidatesVersionBeforeDownload()
     {

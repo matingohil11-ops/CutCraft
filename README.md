@@ -165,6 +165,8 @@ CutCraft/
 | `Escape` | Exit Full Screen / Dismiss Overlay | "Full screen mode disabled" |
 | `Space` | Play / Pause Preview | Announces playback state |
 | `P` | Preview Around Cut / Playhead (2s before & after) | "Playing preview from {start} to {end}." / "Preview stopped." |
+| `Shift+P` | Increase Preview-Around-Cut Window (+1s, max 10s) | "Preview window {n} seconds either side" |
+| `Ctrl+P` | Decrease Preview-Around-Cut Window (-1s, min 1s) | "Preview window {n} seconds either side" |
 | `S` | Split Clip at Playhead | "Split clip {name} into two parts" + Cut Audio Cue |
 | `I` | Set Clip In-Point | "Trimmed Start of {name} to {time}" + Cut Audio Cue |
 | `O` | Set Clip Out-Point | "Trimmed End of {name} to {time}" + Cut Audio Cue |

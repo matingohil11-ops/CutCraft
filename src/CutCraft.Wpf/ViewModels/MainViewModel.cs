@@ -752,7 +752,13 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
-        var (start, end) = TimelineEngine.ComputePreviewWindow(PlayheadPosition, CurrentProject.Duration);
+        var previewSeconds = UserSettings.ClampPreviewAroundCutSeconds(Settings.PreviewAroundCutSeconds);
+        var previewRoll = TimeSpan.FromSeconds(previewSeconds);
+        var (start, end) = TimelineEngine.ComputePreviewWindow(
+            PlayheadPosition,
+            CurrentProject.Duration,
+            preRoll: previewRoll,
+            postRoll: previewRoll);
         if (end <= start)
         {
             Notifier.Announce("Timeline is empty. Nothing to preview.");
@@ -797,6 +803,28 @@ public partial class MainViewModel : ObservableObject
         UpdatePlaybackState(false);
         CrashLogger.LogInfo($"[PreviewCut] Stopped (Playhead remains at {PlayheadPosition:hh\\:mm\\:ss\\.ff})");
         Notifier.Announce("Preview stopped.");
+    }
+
+    [RelayCommand]
+    public void IncreasePreviewAroundCutSeconds()
+    {
+        AdjustPreviewAroundCutSeconds(1);
+    }
+
+    [RelayCommand]
+    public void DecreasePreviewAroundCutSeconds()
+    {
+        AdjustPreviewAroundCutSeconds(-1);
+    }
+
+    private void AdjustPreviewAroundCutSeconds(double delta)
+    {
+        var updated = UserSettings.ClampPreviewAroundCutSeconds(Settings.PreviewAroundCutSeconds + delta);
+        Settings.PreviewAroundCutSeconds = updated;
+        Settings.Save();
+        var formatted = updated.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        var unit = Math.Abs(updated - 1.0) < 1e-9 ? "second" : "seconds";
+        Notifier.Announce($"Preview window {formatted} {unit} either side");
     }
 
     [RelayCommand]

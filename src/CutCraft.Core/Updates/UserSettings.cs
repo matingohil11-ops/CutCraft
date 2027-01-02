@@ -10,6 +10,26 @@ public class UserSettings
     public DateTime? LastUpdateCheckTime { get; set; }
     public string? LastInstalledVersion { get; set; }
 
+    public const double MinPreviewAroundCutSeconds = 1;
+    public const double MaxPreviewAroundCutSeconds = 10;
+
+    private double _previewAroundCutSeconds = 2;
+
+    public double PreviewAroundCutSeconds
+    {
+        get => ClampPreviewAroundCutSeconds(_previewAroundCutSeconds);
+        set => _previewAroundCutSeconds = ClampPreviewAroundCutSeconds(value);
+    }
+
+    public static double ClampPreviewAroundCutSeconds(double seconds)
+    {
+        if (double.IsNaN(seconds))
+        {
+            return 2;
+        }
+        return Math.Clamp(seconds, MinPreviewAroundCutSeconds, MaxPreviewAroundCutSeconds);
+    }
+
     public static string DefaultSettingsDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CutCraft");
 
