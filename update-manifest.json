@@ -5,9 +5,9 @@
   "releaseNotes": "CutCraft v1.2.2:\n- The preview-around-cut window is adjustable now. Shift+P makes it longer, Ctrl+P shorter, from 1 to 10 seconds either side, and it stays where you leave it.\n- There is a proper Windows installer now. Run CutCraft-1.2.2-Setup.exe and it installs for your user, with a Start Menu shortcut and an entry in Installed apps, no admin prompt.\n- CutCraft has an icon.\n- The standalone CutCraft.exe is still there if you would rather not install anything.",
   "downloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.2/CutCraft-v1.2.2-win-x64.zip",
   "mandatory": false,
-  "fileSizeBytes": 222043181,
-  "sha256Checksum": "AB2BE8E7E681CC1528ADE3D43A0F770B24B0BDED5CBF10236CAA92EFAD1742A1",
+  "fileSizeBytes": 222118160,
+  "sha256Checksum": "DDBBE1D700C73FA4A38C38EE86AEB7CA0566A99EE440C06EB746CCF24A12DB1F",
   "exeDownloadUrl": "https://github.com/matingohil11-ops/CutCraft-Releases/releases/download/v1.2.2/CutCraft.exe",
-  "exeFileSizeBytes": 228584238,
-  "exeSha256Checksum": "9F98C3902E4CBD7825C93EA0ECFD284D4C9BAFF6459CAD1138893B9E8739C43F"
+  "exeFileSizeBytes": 228658887,
+  "exeSha256Checksum": "A58FC1640A837251FEAE7C68BFB081C45D48223E932B96A29AD8AB22093080AC"
 }
